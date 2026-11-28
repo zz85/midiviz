@@ -497,7 +497,7 @@ const glyphKind = name => name.startsWith('notehead') ? 'head' : name.startsWith
 export class ScoreReveal {
 	constructor(stage) {
 		this.stage = stage
-		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc', ease: 'out' }
+		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc', ease: 'inout' }
 		this.uniforms = {
 			uRvTex: { value: new THREE.DataTexture(new Float32Array([0]), 1, 1, THREE.RedFormat, THREE.FloatType) },
 			uRvRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -509,7 +509,7 @@ export class ScoreReveal {
 			uRvKeepStaff: { value: 0 },
 			uRvFly: { value: 0 },
 			uRvGroup: { value: 0 },
-			uRvEase: { value: 2 },
+			uRvEase: { value: 3 },
 			uRvFlyDur: { value: 1.4 },
 			uRvFlyDist: { value: 16 },
 			uRvEdgeColor: { value: new THREE.Color(1.6, 0.9, 0.4) },
@@ -560,7 +560,7 @@ export class ScoreReveal {
 		U.uRvKeepStaff.value = o.keepStaves ? 1 : 0
 		U.uRvFly.value = o.arrive === 'fly' ? 1 : o.arrive === 'curl' ? 2 : 0
 		U.uRvGroup.value = o.flyUnits ? 1 : 0
-		U.uRvEase.value = { linear: 0, in: 1, out: 2, inout: 3, back: 4 }[o.ease] ?? 2
+		U.uRvEase.value = { linear: 0, in: 1, out: 2, inout: 3, back: 4 }[o.ease] ?? 3
 		U.uRvFlyDur.value = o.flyDur
 		U.uRvFlyDist.value = o.flyDist
 		// pieces in flight leave their chunk's bounds, so nothing of the score is culled while they fly
