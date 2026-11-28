@@ -194,7 +194,10 @@ function taperForearm(alt, d, backs = new Map()) {
  * her mesh's UVs (outlineWidthMultiplyTexture, its green), painted here per triangle from
  * its distance up the arm: none below INK_FROM cm, all of it from INK_TO.
  */
-const INK_FROM = 0.6, INK_TO = FOREARM_CM - 0.4, INK_TEX = 1024
+const INK_FROM = 2.0, INK_TO = 3.0, INK_TEX = 1024
+// the new hand's own ink, out over STUB_INK_FROM..STUB_INK_TO, just ahead of hers coming in:
+// the silhouette passes from its forearm to hers where it sinks under hers (sinkCut)
+const STUB_INK_FROM = 1.8, STUB_INK_TO = 2.8
 function unInkWrists(backs) {
   for (const [o, B] of backs) {
     const mats = [].concat(o.material), ol = mats.find(m => m.isOutline)
@@ -298,6 +301,21 @@ function followForearm(alt, skin, pos, nrm, si, sw, handW, extra) {
     for (let c = 0; c < 4; c++) { si[j * 4 + c] = top[c]?.[0] ?? 0; sw[j * 4 + c] = top[c] ? top[c][1] / sum : 0 }
   }
 }
+/** The new hand's forearm sunk toward the arm's axis over its last cm and a half, so its cut
+ *  ends inside her: under her skin (which stays full from OVER_AT up) or her sleeve. At her
+ *  radius to its cut the stub had a second surface beside hers there, and the outline drew
+ *  two arms at the join; on a sleeved model (her skin ends under the sleeve) its open end
+ *  showed in the cuff. Its radius goes to CUT_R of its own from CUT_FROM to the cut. */
+const CUT_FROM = OVER_AT, CUT_R = 0.55
+function sinkCut(F, pos, handW) {
+  const p = v3()
+  for (let j = 0; j < handW.length; j++) {
+    const { back, r } = F.at(p.fromArray(pos, j * 3))
+    if (back <= CUT_FROM || r < 1e-6) continue
+    const s = 1 - (1 - CUT_R) * smooth01(CUT_FROM, FOREARM_CM, back) * (1 - handW[j])
+    p.addScaledVector(F.q, s - 1).toArray(pos, j * 3)
+  }
+}
 /** The new hand's forearm ink faded out toward its cut, as hers fades in (unInkWrists),
  *  so the arm's outline runs on across the join: a texture of the hand's UVs. */
 function fadeStubInk(toon, geoms) {
@@ -310,8 +328,8 @@ function fadeStubInk(toon, geoms) {
       const ids = [IDX.getX(t), IDX.getX(t + 1), IDX.getX(t + 2)]
       if (ids.some(i => handW[i] > 0.5)) continue
       const back = (backs[ids[0]] + backs[ids[1]] + backs[ids[2]]) / 3
-      if (!(back > INK_FROM)) continue
-      const k = Math.round(255 * (1 - smooth01(INK_FROM, INK_TO, back)))
+      if (!(back > STUB_INK_FROM)) continue
+      const k = Math.round(255 * (1 - smooth01(STUB_INK_FROM, STUB_INK_TO, back)))
       cx.fillStyle = cx.strokeStyle = `rgb(${k},${k},${k})`; cx.lineWidth = 1.5
       cx.beginPath(); ids.forEach((i, c) => { const x = UV.getX(i) * INK_TEX, y = UV.getY(i) * INK_TEX; c ? cx.lineTo(x, y) : cx.moveTo(x, y) }); cx.closePath(); cx.fill(); cx.stroke()
     }
@@ -447,11 +465,16 @@ export async function graftPianistHands(alt, { base = new URL('./assets/', impor
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4))
     g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4))
     g.setIndex(tri)
+    // (the realistic skin's shader reads the body's curvature, pianist/skin.js: without it
+    // the attribute is whatever the GPU last held, and the hand shaded grey in patches)
+    const CV = src.attributes.curvature
+    if (CV) g.setAttribute('curvature', new THREE.BufferAttribute(Float32Array.from(list, i => CV.getX(i)), 1))
     g.computeVertexNormals()
     if (skin) {
       // (the geometry's own arrays: Uint16BufferAttribute copies si)
       const A = g.attributes
       followForearm(alt, skin, A.position.array, A.normal.array, A.skinIndex.array, A.skinWeight.array, handW, extra)
+      sinkCut(skin.F, A.position.array, handW)
       A.position.needsUpdate = A.normal.needsUpdate = A.skinIndex.needsUpdate = A.skinWeight.needsUpdate = true
       const F = skin.F, q = v3()
       stubs.push({ g, handW, backs: Float32Array.from({ length: n }, (_, j) => F.at(q.fromArray(pos, j * 3)).back) })
