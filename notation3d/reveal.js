@@ -18,6 +18,7 @@
  * Score space as in stage.js: x right, y up the page, z out of the page, 1 unit = 1 staff space.
  */
 import * as THREE from 'three'
+import { HEAD_FINISHES } from './stage.js?v=22'
 
 export const REVEAL_MODES = ['off', 'reveal', 'vanish', 'window']
 const MODE_BITS = { off: 0, reveal: 1, vanish: 2, window: 3 }
@@ -489,7 +490,7 @@ const glyphKind = name => name.startsWith('notehead') ? 'head' : name.startsWith
 export class ScoreReveal {
 	constructor(stage) {
 		this.stage = stage
-		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid' }
+		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc' }
 		this.uniforms = {
 			uRvTex: { value: new THREE.DataTexture(new Float32Array([0]), 1, 1, THREE.RedFormat, THREE.FloatType) },
 			uRvRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -525,6 +526,8 @@ export class ScoreReveal {
 		stage.setScore = (...a) => { setScore(...a); this.attach() }
 		const setTheme = stage.setTheme.bind(stage)
 		stage.setTheme = (...a) => { setTheme(...a); this._applyTheme() }
+		const setHeadFinish = stage.setHeadFinish.bind(stage)
+		stage.setHeadFinish = (...a) => { setHeadFinish(...a); this._applyInk() }
 		const updateMirror = stage._updateMirror.bind(stage)
 		stage._updateMirror = (...a) => { updateMirror(...a); this._applyPaper() }
 		const update = stage.update.bind(stage)
@@ -536,6 +539,7 @@ export class ScoreReveal {
 	setOption(key, value) {
 		this.opts[key] = value
 		if (key === 'density' && this.stage.score) this._buildParticles()
+		if (key === 'ink' || key === 'inkCustom' || key === 'paper') this._applyInk()
 		this._applyOpts()
 	}
 
@@ -583,6 +587,28 @@ export class ScoreReveal {
 		st.pools.visible = !hide
 	}
 
+	/**
+	 * Ink colour of everything printed: noteheads, stems, beams, barlines, glyphs, staff
+	 * lines and text. `theme` keeps the theme's own ink, except with no paper, where a
+	 * dark ink would vanish into the background: it turns ivory there.
+	 */
+	_applyInk() {
+		const st = this.stage, th = st.theme
+		if (!th) return
+		const INKS = { ivory: '#efe3c6', white: '#f4f4f4', gold: '#e0b45a', silver: '#b8c0c8', black: '#0a0907', sepia: '#5a3a1e' }
+		let ink = this.opts.ink === 'custom' ? this.opts.inkCustom : INKS[this.opts.ink]
+		if (!ink && this.opts.paper === 'hidden' && new THREE.Color(th.ink).getHSL({}).l < 0.3) ink = INKS.ivory
+		const c = new THREE.Color(ink || th.ink)
+		const staff = ink ? c.clone().multiplyScalar(0.8) : new THREE.Color(th.staff)
+		st.inkColor.copy(c)
+		st.headInk.set(ink || HEAD_FINISHES[st.opts.headFinish]?.ink || th.ink)
+		st.materials.ink.color.copy(c)
+		st.materials.staff.color.copy(staff)
+		st.score?.built.group.traverse(o => { if (o.userData.isText) o.material.color.set(ink || th.text) })
+		this.pUniforms.uRvInk.value.copy(c).multiplyScalar(st.opts.theme === 'paper' && !ink ? 1 : 1.5)
+		if (st.score) st._recolorAll(st._lastT)
+	}
+
 	_applyTheme() {
 		const st = this.stage, th = st.theme
 		if (!th) return
@@ -597,6 +623,7 @@ export class ScoreReveal {
 		this.uniforms.uRvEdgeColor.value.set(light ? '#b0501a' : '#ffb060').multiplyScalar(light ? 0.6 : 2.2 * this.opts.glow)
 		if (this.points) this.points.material.blending = light ? THREE.NormalBlending : THREE.AdditiveBlending
 		this._applyPaper()
+		this._applyInk()
 	}
 
 	_frame(t) {
