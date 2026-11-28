@@ -256,11 +256,14 @@ export function bakeEnvironment(envScene, { width = 512, height = 256, intensity
  * live: the page's scene; camera: the camera to render from (its world
  * position faces the hair ribbons); hair: the strand hair (pianist/hair.js) or
  * null; envScene / envIntensity: the panels behind scene.environment;
- * hairFraction: share of the strands kept; lightRadius (cm).
+ * hairFraction: share of the strands kept; lightRadius (cm); extras: more of the
+ * scene in the page's frame, converted as the page's (a stage set's stand-ins for
+ * what its shaders draw: stages/sets.js, the lake's water and lights); background:
+ * a texture the tracers show where a ray leaves the scene (the lake's baked sky).
  */
 export function snapshotScene(live, opts = {}) {
   const { camera, hair = null, envScene = null, envIntensity = live.environmentIntensity ?? 1, envMap = null,
-    hairFraction = 0.5, hairSegments = 12, lightRadius = 6 } = opts
+    hairFraction = 0.5, hairSegments = 12, lightRadius = 6, extras = null, background = null } = opts
   const t0 = performance.now()
   live.updateMatrixWorld(true)
   const out = new THREE.Scene()
@@ -301,7 +304,7 @@ export function snapshotScene(live, opts = {}) {
     return mesh
   }
   const ver = a => a ? a.version : -1
-  live.traverse(o => {
+  const visit = o => {
     if (!visibleChain(o)) return
     if (o.isLight) return lightOf(o)
     if (!o.isMesh || o.isPoints || o.isLine || o.isSprite) return
@@ -348,7 +351,9 @@ export function snapshotScene(live, opts = {}) {
           if (withColor && A.color && g.attributes.color) g.attributes.color.array.set(A.color.array)
         })
     }
-  })
+  }
+  live.traverse(visit)
+  if (extras) { extras.updateMatrixWorld(true); extras.traverse(visit) }
 
   function lightOf(l) {
     if (!l.intensity) return
@@ -388,6 +393,7 @@ export function snapshotScene(live, opts = {}) {
     add(geometry, hm, null)
   }
 
+  if (background) out.background = background
   if (envMap) out.environment = envMap
   else if (envScene) owned.push(out.environment = bakeEnvironment(envScene, { intensity: envIntensity }))
   out.environmentIntensity = 1

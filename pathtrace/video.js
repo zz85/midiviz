@@ -33,7 +33,7 @@ export function pathTracedFrames(stage, o) {
   const { engine, width, height, samples, bounces, denoise, hairFraction = 0.5, fx = false, signal,
     recycleEvery = DEFAULT_RECYCLE_EVERY } = o
   if (!Number.isInteger(recycleEvery) || recycleEvery < 0) throw new RangeError('recycleEvery must be a non-negative integer')
-  let session = null, env = null, used = 0
+  let session = null, env = null, set = null, used = 0
   const cache = o.cache === false ? null : createSnapshotCache()
   const stats = { frames: 0, ms: 0, last: null }
 
@@ -42,10 +42,12 @@ export function pathTracedFrames(stage, o) {
     if (session && recycleEvery > 0 && used >= recycleEvery) { session.dispose(); session = null }
     if (!session) { session = await createTraceSession(engine, { width, height, bounces, denoise, toneMapping: fx ? 'linear' : 'agx' }); used = 0 }
     used++
-    env ||= stage.envScene ? bakeEnvironment(stage.envScene, { intensity: stage.envIntensity }) : null
+    // (a stage set's stand-ins, baked once a video: the lake's sky, water and lights)
+    set ??= stage.traceSet?.() ?? false
+    env ||= set ? set.envMap : stage.envScene ? bakeEnvironment(stage.envScene, { intensity: stage.envIntensity }) : null
     const camera = snapshotCamera(stage.camera, width / height)
-    const snap = snapshotScene(stage.scene, { camera, hair: stage.hair(), envMap: env, hairFraction, cache })
-    const exposure = stage.liveExposure()
+    const snap = snapshotScene(stage.scene, { camera, hair: stage.hair(), envMap: env, hairFraction, cache, extras: set?.extras, background: set?.background })
+    const exposure = stage.liveExposure() * (set?.exposure ?? 1)
     try {
       // (the page's depth of field this frame, as a lens: engines.js lensFromBokeh)
       const dof = lensFromBokeh(stage.dof?.() || {}, camera)

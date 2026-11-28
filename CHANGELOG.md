@@ -4,6 +4,11 @@ What each experiment does and how, newest first. The short list is in the [READM
 
 ## 28 Nov 2026
 
+[#054 Afterglow Lake](054_afterglow_lake.html), path traced: the lake now goes through both path tracers on #045, #049, #050 and #054 ([notes](lake/README.md#path-tracing))
+- `lake/stage.js` `forTrace()`: the sky, clouds and mountains baked from a cube capture (`world.captureCube`) into an equirect float map, the environment and the background; the water a mirror disc in rings (one fan of 2 km triangles gave three-gpu-pathtracer grey speckle); the stage key, rim and ambient copied into the page's frame.
+- `pathtrace/still.js` and `video.js` take a stage's `traceSet()` (environment, background, extra meshes, exposure) in place of the baked panels; `snapshot.js` takes `extras` and `background`. The park still says it is drawn live only.
+- Not traced: the rings, the waves and the mountains' parallax. AgX makes the sunset paler than the live Neutral tone map; `?ltrace=` sets the exposure (0.5).
+
 [#032 Pianist](032_pianist.html?played=fingers): Piano plays = Her fingertips no longer drops quick notes when the picture runs slowly
 - Reported on the Nutcracker pas de deux at 3:53 (the right hand's 81/83 figure and the left hand's arpeggio, about 16 notes a second): the running notes didn't sound. The fingering, the hands' schedule and the fingertips were all right: played offline on the page's own fingering (`simulateContacts`, 228-238 s), 161 of 161 onsets sound, 0 missed; with Piano plays = What her hands play the scheduler sends the same 96 notes, 229.5-235.5 s, as with The MIDI file, each held as long.
 - The fault was the live ear: the second pair of hands that makes the sound was stepped each frame, and a frame more than 0.5 s after the last (or the picture's clock snapping back 0.15 s) started it again where the picture was, dropping every note in between. Headless at 1.7 s a frame, 6 of the 96 notes sounded (10 restarts).

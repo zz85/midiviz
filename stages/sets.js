@@ -56,7 +56,7 @@ export const SETS = [
     playing(s, settings, on) { s.setSound(on && s.on && settings.get('parkAmb')) },
   },
   {
-    id: 'lake', label: 'The lake (Afterglow)', webgpu: false, pathTraced: false,
+    id: 'lake', label: 'The lake (Afterglow)', webgpu: false, pathTraced: true,   // (the tracers take its baked sky, a mirror lake and its lights: lake/stage.js forTrace)
     about: "#054: Afterglow's mountain lake after sunset (lake/), the water ringing from the piano's legs as she plays and reflecting her",
     make: h => createLakeStage({ renderer: h.renderer, scene: h.scene, camera: h.camera, onStatus: h.setStatus,
       stageParts: h.stageParts, foreground: h.foreground, hair: h.hair, progress: h.progress, ...h.lake }),

@@ -52,6 +52,26 @@ export const LAKE_PLATFORMS = [['water', 'In the water'], ['deck', 'A wooden dec
 const PLATFORM_H = { water: -3, deck: 32, stone: 48 }
 const lum = v => 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z
 
+// The traced water: rings from 2 m out to `r` cm, each 1.25 times the last, so the
+// triangles near the piano stay small. One fan of 2 km triangles puts its hits only
+// to about 0.02 cm, and three-gpu-pathtracer's reflected rays then hit it again.
+function waterDisc(r, seg = 96) {
+  const radii = [0]
+  for (let x = 200; x < r; x *= 1.25) radii.push(x)
+  radii.push(r)
+  const pos = [], idx = []
+  radii.forEach((rr, i) => {
+    for (let j = 0; j <= seg; j++) { const t = j / seg * Math.PI * 2; pos.push(rr * Math.cos(t), 0, -rr * Math.sin(t)) }
+    if (i) for (let j = 0; j < seg; j++) {
+      const a = (i - 1) * (seg + 1) + j, b = i * (seg + 1) + j
+      idx.push(a, b, b + 1, a, b + 1, a + 1)
+    }
+  })
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
+  return g
+}
+
 export function createLakeStage({ renderer, scene, camera, stageParts = () => [], foreground = () => [], hair = () => null,
   center = [0, 0], pianoFrame = null, emitters: extraFeet = [], yaw = 120, stage: stageAt = {},
   piano = {}, progress = () => 0, onStatus = () => {} }) {
@@ -360,6 +380,68 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     }
   }
 
+  // ── for the path tracers (pathtrace/still.js, video.js): the lake as they can trace it. The sky,
+  // clouds and mountains are shaders no tracer runs, so they are baked from the world's own capture
+  // into an equirect map in the page's frame (the background and the light); the water is a large
+  // glossy disc at its height, which the tracers reflect her, the piano and that sky in (still: no
+  // rings); her lights (the glow key, the sky fill, the stage key, the rim, the ambient) and the
+  // platform are copied into the page's frame. Answers { envMap, background, extras, exposure }, or
+  // null where the lake is off.
+  let traced = null
+  const TRACE_EXPOSURE = +(new URLSearchParams(globalThis.location?.search ?? '').get('ltrace') || 0.5)
+  function forTrace({ width = 2048 } = {}) {
+    if (!on || !world) return null
+    rig.updateMatrixWorld(true)
+    const cube = world.captureCube(Math.min(2048, width / 2))
+    const W = width, H = width / 2
+    const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, depthBuffer: false })
+    const rot = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().extractRotation(bridge.matrixWorld))
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tCube: { value: cube.texture }, uRot: { value: rot }, uSize: { value: new THREE.Vector2(W, H) } },
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      // (the equirect of pathtrace/snapshot.js bakeEnvironment: row 0 straight down, u from -pi)
+      fragmentShader: `uniform samplerCube tCube; uniform mat3 uRot; uniform vec2 uSize;
+        void main() { vec2 uv = gl_FragCoord.xy / uSize; float ph = (uv.x - 0.5) * 6.2831853, th = (uv.y - 0.5) * 3.1415927;
+          vec3 d = vec3(cos(th) * cos(ph), sin(th), cos(th) * sin(ph));
+          gl_FragColor = vec4(textureCube(tCube, uRot * d).rgb, 1.0); }`,
+      depthTest: false, depthWrite: false, toneMapped: false })
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), sc = new THREE.Scene(); sc.add(quad)
+    const oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+    const prevRT = renderer.getRenderTarget(), prevTM = renderer.toneMapping
+    renderer.toneMapping = THREE.NoToneMapping
+    renderer.setRenderTarget(rt); renderer.render(sc, oc); renderer.setRenderTarget(prevRT)
+    renderer.toneMapping = prevTM
+    const data = new Float32Array(W * H * 4)
+    renderer.readRenderTargetPixels(rt, 0, 0, W, H, data)
+    rt.dispose(); cube.dispose(); mat.dispose(); quad.geometry.dispose()
+    traced?.envMap.dispose()
+    const envMap = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType)
+    envMap.mapping = THREE.EquirectangularReflectionMapping; envMap.colorSpace = THREE.LinearSRGBColorSpace
+    envMap.minFilter = envMap.magFilter = THREE.LinearFilter; envMap.generateMipmaps = false; envMap.needsUpdate = true
+    // the extras, in the page's frame (cm): the water, the platform, the lights
+    const extras = new THREE.Group(); extras.name = 'lake for the tracers'
+    const toPage = new THREE.Matrix4().copy(bridge.matrixWorld).invert()
+    const waterY = -bridge.position.y * 100
+    const water = new THREE.Mesh(waterDisc(200000),
+      new THREE.MeshPhysicalMaterial({ color: 0x04060a, roughness: 0.035, metalness: 0, ior: 1.33, specularIntensity: 0.6 }))   // (0.6: as dark as the live lake, whose rings and depth scatter some of the mirror)
+    water.position.set(center[0], waterY, center[1]); water.name = 'lake water (traced)'
+    extras.add(water)
+    if (platform.children.length) extras.add(platform.clone())
+    const inPage = (l, copy) => {
+      copy.color.copy(l.color); copy.intensity = l.intensity
+      copy.position.copy(l.getWorldPosition(new THREE.Vector3()).applyMatrix4(toPage))
+      if (copy.target) { copy.target.position.copy(l.target.getWorldPosition(new THREE.Vector3()).applyMatrix4(toPage)); extras.add(copy.target) }
+      extras.add(copy)
+    }
+    // (the glow key and the sky fill are left out: they stand in, on the live picture, for the light of
+    // the sky the tracers take from the baked map itself; 40 m off, the key also showed in the mirror)
+    for (const l of [stageKey, rim]) if (l.visible && l.intensity) inPage(l, new THREE.SpotLight(0xffffff, 1, 0, l.angle, l.penumbra, 0))
+    if (amb.visible && amb.intensity) extras.add(new THREE.AmbientLight(amb.color.clone().lerp(amb.groundColor, 0.5), amb.intensity))
+    // (TRACE_EXPOSURE: the tracers' AgX against the live picture's PBR Neutral, matched on the sky)
+    traced = { envMap, background: envMap, extras, exposure: opts.exposure * world.params.exposure * TRACE_EXPOSURE }
+    return traced
+  }
+
   function setSize() {
     if (!world) return
     const s = renderer.getDrawingBufferSize(new THREE.Vector2())
@@ -377,6 +459,7 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     setTime(i) { opts.time = +i },
     setSun(deg) { opts.sun = deg == null || deg === '' ? null : +deg },
     setPlatform,
+    forTrace,
     setKey(g) { opts.keyGain = +g },
     /** Her light (LIGHTING's keys: ambient, stage, stageColor, stageAz, stageEl, rim, rimColor; and
      * the sky's: keyGain, fillGain, envGain, exposure): any of them, at once. */

@@ -2122,6 +2122,8 @@ export async function boot(plug = {}) {
     const ptStage = {
       scene, camera, get envScene() { return inscene.envScene }, get envIntensity() { return scene.environmentIntensity },
       hair: () => hair, exposure: () => +$('exposure').value, liveExposure: () => renderer.toneMappingExposure,
+      // a stage set's stand-ins for the tracers (stages/sets.js: the lake's baked sky, water and lights), or null
+      traceSet: () => stageSets.active()?.forTrace?.() ?? null,
       // the depth of field this frame, for the tracers' lens (null when off)
       dof: () => bokeh.enabled ? (physicalLens ? { ...physicalLens, physical: true } : { focus: bokeh.uniforms.focus.value, aperture: bokeh.uniforms.aperture.value }) : null,
       fx: () => ({
@@ -2160,10 +2162,12 @@ export async function boot(plug = {}) {
     // the park isn't path traced (its sky, grass and tree are shaders the tracers don't run): stills and
     // path-traced videos say so and wait for a stage
     {
-      const parkSays = 'The park and the lake are drawn live only: choose the black stage or the candlelit chamber (Visuals → Stage) to path trace.'
-      for (const id of ['ptStart', 'ptAll']) { const f = $(id).onclick; $(id).onclick = (...a) => stageSets.active() ? void ($('ptStatus').textContent = parkSays) : f(...a) }
+      const parkSays = 'The park is drawn live only: choose another stage (Visuals → Stage) to path trace.'
+      // (a set the tracers take: one with stand-ins of its own, the lake)
+      const untraced = () => stageSets.active() && !stageSets.active().forTrace
+      for (const id of ['ptStart', 'ptAll']) { const f = $(id).onclick; $(id).onclick = (...a) => untraced() ? void ($('ptStatus').textContent = parkSays) : f(...a) }
       const ex = $('exStart').onclick
-      $('exStart').onclick = (...a) => stageSets.active() && $('exPt').value !== 'raster' ? void ($('exStatus').textContent = parkSays.replace('to path trace', 'for a path-traced video, or Renderer: raster')) : ex(...a)
+      $('exStart').onclick = (...a) => untraced() && $('exPt').value !== 'raster' ? void ($('exStatus').textContent = parkSays.replace('to path trace', 'for a path-traced video, or Renderer: raster')) : ex(...a)
     }
     window.__pianist.titleFonts = { TITLE_FONTS, loadTitleFont }
 

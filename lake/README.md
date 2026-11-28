@@ -30,7 +30,18 @@ Afterglow rings its water from its solver's leg and foot vibration. Here each no
 
 ## Limits
 
-- Live WebGL only: the sky, the clouds and the water are GLSL shaders that neither path tracer runs, and WebGPU (`?gpu=webgpu`) doesn't take them. On #045, #049 and #050 Path trace says so.
+- WebGPU (`?gpu=webgpu`) doesn't take the sky, cloud and water shaders.
+
+## Path tracing
+
+Neither path tracer runs the GLSL sky or water, so for a path-traced still or video (#045, #049, #050, #054) `forTrace()` in `stage.js` gives the tracer a stand-in set:
+
+- The sky, clouds, mountains and sun, captured into a cube from the camera rig at that moment and turned into an equirect float environment (2048 x 1024 at most), rotated as the bridge is: it is both the background and the light.
+- The water as a mirror disc (MeshPhysical, roughness 0.035, ior 1.33, specular 0.6), in rings from 2 m out to 2 km so that its triangles near the piano stay small; one fan of 2 km triangles gave three-gpu-pathtracer grey speckle.
+- The platform, if there is one, and copies of the stage key, the rim and the ambient. The glow key and the sky fill are left out: the baked sky lights the scene, and the glow key showed in the mirror.
+- Exposure is the live one times `?ltrace=` (0.5 by default).
+
+What it lacks: the rings and the waves, so the reflection is a still mirror; the mountains don't move against each other as the camera moves, since they are part of the background; and the tracers' AgX tone map is less saturated than the live Neutral one, so the sunset looks paler. At 480 x 270, 200 spp: three-gpu-pathtracer 16 s, MuTracer 72 s (gl-egl).
 - The world is built at Afterglow's `preview` quality (about 12 s on llvmpipe); a frame costs about 12 ms there at 960×540 on top of the page.
 - In the water, the piano and the bench stand in 3 cm of it by the bridge's offset (on a platform, the bridge lifts them by its height); Afterglow's terrain, boulders and the lake bed are its own, unchanged.
 - No exported video has been checked on the lake yet.

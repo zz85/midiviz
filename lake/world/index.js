@@ -291,7 +291,22 @@ export async function create(ctx) {
     },
     get envMap() { return envRT ? envRT.texture : null; },
     get skyCube() { return sky.cubeRT.texture; },
-    get envCube() { return envCubeRT.texture; },      // the raw env capture (before PMREM), for diagnostics / probes
+    get envCube() { return envCubeRT.texture; },
+    /** (midiviz) a sharper capture of the same view as envCube, for a path tracer's sky: a cube of `size`
+     * per face at the environment's place, sky, clouds, terrain and boulders with their mirror copies
+     * (the page's scene isn't on ENV_LAYER). The caller disposes the target. */
+    captureCube(size = 1024) {
+      const rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+      const cc = new THREE.CubeCamera(1, 90000, rt); cc.position.copy(envCam.position);
+      for (const c of cc.children) c.layers.set(ENV_LAYER);
+      sky.domeUniforms.uDomeMode.value = 1;
+      const aOn = sky.bakeAOn.value, bOn = sky.bakeBOn.value;
+      sky.bakeAOn.value = 0; sky.bakeBOn.value = 0;
+      cc.update(renderer, root());
+      sky.bakeAOn.value = aOn; sky.bakeBOn.value = bOn;
+      sky.domeUniforms.uDomeMode.value = 0;
+      return rt;
+    },      // the raw env capture (before PMREM), for diagnostics / probes
     get sunDirection() { return SU.uSunDir.value; },
     /** { direction, irradiance, radiance } of the horizon glow this frame (see updateGlowLight); for kicker lights */
     get glowLight() { return glowLight; },

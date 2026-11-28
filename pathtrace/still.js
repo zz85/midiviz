@@ -9,6 +9,8 @@
 //   stage.scene, stage.camera, stage.hair(), stage.envScene, stage.envIntensity,
 //   stage.exposure(), stage.fx() (the page's bloom / grain settings, for post.js),
 //   stage.dof() (the page's depth of field this frame: { focus, aperture }, or null when off)
+//   stage.traceSet() (optional: a stage set's stand-ins, { envMap, background, extras, exposure },
+//                      or null: stages/sets.js, the lake)
 // and the menu (#ptPop) holds the settings. A still is: the raster frame,
 // snapshotScene() of that same moment, then each chosen tracer in turn.
 
@@ -69,8 +71,9 @@ export function createPathTraceStills(stage) {
       results.push({ engine: 'raster', label: 'Raster (the page, WebGL)', canvas: raster, info: 'three.js r' + THREE.REVISION + ', AgX' })
       // (re-baked when the page's environment intensity changed: #047's light presets)
       // (baked again for another stage's panels or strength)
-      if (stage.envScene && (envCache?.userData.intensity !== stage.envIntensity || envCache?.userData.from !== stage.envScene)) { envCache?.dispose(); envCache = bakeEnvironment(stage.envScene, { intensity: stage.envIntensity }); Object.assign(envCache.userData, { intensity: stage.envIntensity, from: stage.envScene }) }
-      snap = snapshotScene(stage.scene, { camera: cam, hair: stage.hair(), envMap: envCache, hairFraction: s.hairFraction })
+      const set = stage.traceSet?.() ?? null, setK = set?.exposure ?? 1
+      if (!set && stage.envScene && (envCache?.userData.intensity !== stage.envIntensity || envCache?.userData.from !== stage.envScene)) { envCache?.dispose(); envCache = bakeEnvironment(stage.envScene, { intensity: stage.envIntensity }); Object.assign(envCache.userData, { intensity: stage.envIntensity, from: stage.envScene }) }
+      snap = snapshotScene(stage.scene, { camera: cam, hair: stage.hair(), envMap: set ? set.envMap : envCache, hairFraction: s.hairFraction, extras: set?.extras, background: set?.background })
       const st = snap.stats
       const sceneInfo = `${(st.triangles / 1e6).toFixed(2)} M triangles in ${st.meshes} meshes, ${st.lights} lights${st.strands ? `, ${st.strands.toLocaleString()} hair strands` : ''}; baked in ${st.ms} ms` + (st.skipped.length ? `; left out: ${st.skipped.join(', ')}` : '')
       for (const [i, key] of keys.entries()) {
@@ -81,7 +84,7 @@ export function createPathTraceStills(stage) {
             dof,
             scene: snap.scene, camera: cam, width: w, height: h, samples: s.samples, bounces: s.bounces, denoise: s.denoise && !!E.denoiser, signal: ac.signal,
             // (with the page's effects: linear light out, finished in post.js)
-            ...(s.fx ? { toneMapping: 'linear', exposure: 1 / HDR_SCALE } : { exposure: stage.exposure() }),
+            ...(s.fx ? { toneMapping: 'linear', exposure: setK / HDR_SCALE } : { exposure: stage.exposure() * setK }),
             onProgress: p => status(`${E.label}: ${p.status} ${Math.floor(p.samples)} / ${p.of} spp · ${((performance.now() - t0) / 1000).toFixed(1)} s`, (i + Math.min(1, p.samples / p.of)) / keys.length),
           })
           if (s.fx) {
