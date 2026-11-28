@@ -135,7 +135,18 @@
     #songList .sect { position: sticky; top: 0; background: rgba(28, 28, 28, 0.97); z-index: 1; }
     #songList .item { white-space: normal; line-height: 1.25; }
     #songFilter { width: 100%; box-sizing: border-box; padding: 6px 9px; border-radius: 7px; border: 1px solid #444; background: #1c1c1c; color: #eee; font: inherit; }
-    #cameraPop { right: 190px; width: 250px; }
+    #cameraPop { right: 190px; width: min(460px, calc(100vw - 24px)); }
+    #viewList.hide { display: none; }
+    .camMap { position: relative; padding: 4px 12px 2px; }
+    .camMap canvas { display: block; width: 100%; height: 290px; border-radius: 8px; background: radial-gradient(ellipse at 50% 60%, #262626, #141414); cursor: grab; touch-action: none; }
+    .camMap canvas:active { cursor: grabbing; }
+    .camMapChips { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 0 7px; }
+    .camChip { --c: #bbb; border: 1px solid #444; background: #232323; color: #888; border-radius: 12px; padding: 3px 9px; font: 11.5px inherit; cursor: pointer; }
+    .camChip.on { color: #eee; border-color: var(--c); background: color-mix(in srgb, var(--c) 18%, #232323); }
+    .camChipGap { flex: 0 0 8px; }
+    .camMapTip { position: absolute; display: none; pointer-events: none; background: rgba(10, 10, 10, 0.92); border: 1px solid #444; border-radius: 6px; padding: 4px 8px; font-size: 12px; color: #eee; white-space: nowrap; }
+    .camMapTip span { display: block; font-size: 10.5px; color: #999; }
+    .camMapHint { padding: 3px 14px 2px; font-size: 10.5px; color: #777; }
     #viewList .sect small, #perfPop .sect small { text-transform: none; letter-spacing: 0; color: #6f6f6f; margin-left: 6px; }
     .item .kind { margin-left: auto; padding-left: 8px; font-size: 10.5px; color: #8a8a8a; }
     .item .kind + .dot { margin-left: 8px; }
@@ -241,7 +252,11 @@
   <div id="cameraPop" class="pop ui">
     <div class="item" data-view="auto">Director (auto)<span class="dot"></span></div>
     <div class="item" data-view="orbit">Orbit<span class="dot"></span></div>
-    <div id="viewList"></div>
+    <div id="camMapMount"></div>
+    <div class="camMapHint">Hover a camera to see it, click to keep it. Drag to turn the map, scroll to zoom, double-click to reset.</div>
+    <label class="chk"><input type="checkbox" id="camPreview" checked> Show a camera in the picture while hovering it</label>
+    <div class="item" id="viewListToggle">All views as a list<span class="kind">▸</span></div>
+    <div id="viewList" class="hide"></div>
     <div class="field"><label>Move (on a view)</label><select id="camMove"><option value="still">Still</option><option value="orbit">Slow orbit</option><option value="zoomIn">Zoom in</option><option value="zoomOut">Zoom out</option><option value="dollyIn">Push in</option><option value="dollyOut">Pull out</option><option value="dollyZoom">Dolly zoom</option><option value="crane">Crane</option><option value="random">Random</option><option value="cut" selected>Director's cut</option></select></div>
     <div class="sect">Director</div>
     <div class="field" title="Every director setting at once: pick one, then change any control after it. Automatic is the director as it has always been. Hands study: 80 % of the shots hold still after the cut, mostly the hands and the keyboard, close and medium shots, cuts only, a little slower"><label>Preset</label><select id="dirPreset"></select></div>
@@ -506,6 +521,7 @@
     import { createSmoother } from './pianist/subdivide.js'
     import { createDirector, SPOTS, PORTRAIT, spotFor, MOVES, FRAME_LABELS, SIZES, spotKind } from './pianist/director.js'
     import { wireDirectorMenu } from './pianist/director-menu.js'
+    import { createCameraMap } from './pianist/camera-map.js'
     import { hideBody } from './pianist/shell.js'
     import { suggestClips, snapStart, snapEnd, clipOf, shortDescription, SHORT_MAX, SHORT_LENGTHS, SHORT_DEFAULT } from './pianist/shorts.js'
     import { createFocusPuller, SHOT_DOF } from './pianist/focus-puller.js'
@@ -1280,6 +1296,47 @@
     let userCam = false, camFree = false   // camFree: a dragged camera on a fixed view (shared as ?cam=)
     controls.addEventListener('start', () => { userCam = true; camFree = view !== 'auto'; camTouched = performance.now() })
     for (const it of document.querySelectorAll('#cameraPop .item')) it.addEventListener('click', () => { camFree = false })
+    // the Camera menu's map (pianist/camera-map.js): every view as a camera
+    // around the piano; hovering one shows it in the picture until the
+    // pointer moves on, and the view before comes back
+    {
+      const items = [...document.querySelectorAll('#viewList .item[data-view]')]
+      const entries = items.map(it => { const k = it.dataset.view; return { k, label: it.firstChild.textContent, size: SPOTS[k]?.size ?? { player: 0, lakeWide: 2, lakeProfile: 1 }[k] ?? 1, kind: SPOTS[k] ? spotKind(k) : { player: 'hands', lakeWide: 'piano', lakeProfile: 'pianist' }[k] || 'pianist' } })
+      let before = null   // the view (and dragged camera) under a hover preview
+      const restore = () => {
+        if (!before) return
+        const b = before; before = null
+        setView(b.view); camFree = b.free
+        if (b.free) { camGoal.pos.copy(b.pos); camGoal.target.copy(b.target) }
+      }
+      const map = createCameraMap({
+        mount: $('camMapMount'), entries,
+        views: () => VIEWS,
+        current: () => before ? before.view : view,
+        live: () => ({ shot: view === 'auto' ? lastShot?.name : null, pos: camera.position, target: controls.target }),
+        disabled: k => !!document.querySelector(`#cameraPop .item.noportrait[data-view="${k}"]`),
+        onHover: k => {
+          if (!$('camPreview').checked) return
+          if (!k) return restore()
+          if (!before) before = { view, free: camFree, pos: camGoal.pos.clone(), target: camGoal.target.clone() }
+          setView(k)
+        },
+        onPick: k => { before = null; camFree = false; setView(k); closePops() },
+      })
+      $('camPreview').onchange = () => { if (!$('camPreview').checked) restore() }
+      $('viewListToggle').onclick = () => {
+        const hide = $('viewList').classList.toggle('hide')
+        $('viewListToggle').querySelector('.kind').textContent = hide ? '▸' : '▾'
+      }
+      // drawn while the menu is open (the live camera moves), restored if it closes mid-hover
+      let mapT = 0
+      const tick = () => { if (!$('cameraPop').classList.contains('open')) return; map.draw(); mapT = setTimeout(() => requestAnimationFrame(tick), 66) }
+      new MutationObserver(() => {
+        clearTimeout(mapT)
+        if ($('cameraPop').classList.contains('open')) requestAnimationFrame(tick)
+        else { map.cancelHover(); restore() }
+      }).observe($('cameraPop'), { attributes: true, attributeFilter: ['class'] })
+    }
     // the dragged camera as the address bar shows it: taken once the drag has
     // settled, not every frame (the view's glance and wander keep it moving)
     let camSnap = '', camSnapT = 0
