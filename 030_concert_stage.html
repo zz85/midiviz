@@ -257,6 +257,7 @@
     import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
     import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend } from './soundfont-engine/src/index.js'
     import { midiToSchedule } from './notation3d/midi-score.js'
+    import { applyAutoPedal, beatsFromMidi } from './pedal/auto-pedal.js'
     import { exportVideo, exportSupported, defaultBitrate } from './notation3d/video-export.js'
     import { buildGrandPiano, FINISHES, LOW, HIGH, DIM } from './concertstage/concert-grand.js'
     import { buildAvatarHands } from './concertstage/avatar-hands.js'
@@ -1272,11 +1273,14 @@
         const sch = await ensureScheduler()
         if (sch.playing) sch.stop()
         songTarget.allSoundOff()
-        const s = midiToSchedule(new Midi(buffer))
+        const midi = new Midi(buffer), s = midiToSchedule(midi)
         s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= LOW && n.midi <= HIGH)
         if (!s.notes.length) throw new Error('no notes in file')
         s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
         s.title = name
+        // the sustain pedal (pedal/auto-pedal.js): the file's, else worked out from the notes (?pedal=always|file|off, ?pedalstyle=romantic..., ?unacorda=0)
+        const pq = new URLSearchParams(location.search)
+        applyAutoPedal(s, { mode: pq.get('pedal') || 'missing', style: pq.get('pedalstyle') || 'classical', unaCorda: pq.get('unacorda') !== '0', beats: beatsFromMidi(midi) })
         quickHands(s.notes)
         hands.clear()
         song = s

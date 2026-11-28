@@ -388,10 +388,13 @@
     <div class="field" title="Chopin: the 4th finger is not avoided, the 5th takes the outer voice of a chord (the top in the right hand, the bass in the left), the 3rd sings long melody notes. Standard: the usual textbook rules"><label>Fingering</label><select id="fingering"><option value="standard" selected>Standard</option><option value="chopin">Chopin</option></select></div>
     <label class="chk" title="Play the fingering on a copy of her hands first; where a fingertip cannot stay on a key it holds, finger that chord another way, and keep the new fingering only if her hands then miss fewer keys (after Mechanical Pianist). Takes a few seconds after a song loads; she starts with the plain fingering"><input type="checkbox" id="replanOn"> Check on her hands <small id="replanV"></small></label>
     <div class="field" title="Which hand plays each note. Automatic, with the tracks' hand crossings (the default): the fingering's own split, except in the passages where the MIDI's hand tracks cross (the left hand's track above the right's, as in the Goldberg's variations for two manuals), which keep the tracks' split. From the score's tracks: where the MIDI names its tracks for the hands (Right hand / Left hand, RH / LH, treble / bass), or writes one piano part as two staff tracks of one name, the upper first (MuseScore and webmscore.html do), the edition's own split, hand crossings included; other files fall back to automatic. Automatic: the fingering chooses the split that its fingers play most easily."><label>Hands <small id="handsV"></small></label><select id="hands"></select></div>
-    <div class="field" title="What the piano sounds and which keys go down. The MIDI file: every note as written, for its written length (the hands play what they can of it). What her hands play: the notes her fingers reach, each sounding until the finger lets go; a key the fingering left unfingered (more than five at once with nothing to take them) stays silent, and a key the hand lets go early (to leap, to bounce on a repeated chord, or because it has moved on) stops sounding there. Her fingertips: each key goes down as her solved fingertip is down on it (the planned press past half, the tip on the key), and up as it leaves; a finger that can't reach its key plays nothing. The sound comes from a second pair of hands playing the same fingering: once the fingering is in, they play the whole piece through (a few seconds) and the piano plays what they sounded, on the audio clock, however slowly the picture runs; until then they play live, run ahead by the measured audio delay. The readout counts the notes sounded and missed. The sustain pedal is as written in every case."><label>Piano plays <small id="playedV"></small></label><select id="played"><option value="midi" selected>The MIDI file</option><option value="hands">What her hands play</option><option value="fingers">Her fingertips (live)</option></select></div>
+    <div class="field" title="What the piano sounds and which keys go down. The MIDI file: every note as written, for its written length (the hands play what they can of it). What her hands play: the notes her fingers reach, each sounding until the finger lets go; a key the fingering left unfingered (more than five at once with nothing to take them) stays silent, and a key the hand lets go early (to leap, to bounce on a repeated chord, or because it has moved on) stops sounding there. Her fingertips: each key goes down as her solved fingertip is down on it (the planned press past half, the tip on the key), and up as it leaves; a finger that can't reach its key plays nothing. The sound comes from a second pair of hands playing the same fingering: once the fingering is in, they play the whole piece through (a few seconds) and the piano plays what they sounded, on the audio clock, however slowly the picture runs; until then they play live, run ahead by the measured audio delay. The readout counts the notes sounded and missed. The sustain pedal is the same in every case (Sustain pedal, below)."><label>Piano plays <small id="playedV"></small></label><select id="played"><option value="midi" selected>The MIDI file</option><option value="hands">What her hands play</option><option value="fingers">Her fingertips (live)</option></select></div>
     <div class="field" title="With Piano plays = Her fingertips: how loud each note sounds. As written: the MIDI file's velocity. From the fingertip's speed: how fast her fingertip goes through the key, read on the piece's own scale; a quiet note is pressed slowly, a loud one struck fast, and where a finger has no time for a slow press (the same finger again within 60-100 ms) the note comes out louder than written, as a pianist's would."><label>Velocity</label><select id="velSrc"><option value="written" selected>As written</option><option value="strike">From the fingertip's speed</option></select></div>
     <div class="sect">Hands and arms<small>wrist strokes: lifts, drops, bounces</small></div>
     <div class="field" title="How much loudness comes from the arm: before a loud note the hand lifts in the time it has and falls into the key (0 = fingers only, the hand stays on the keys)"><label>Arm weight</label><input type="range" id="armw" min="0" max="2" step="0.1" value="1"><span id="armwV">1×</span></div>
+    <div class="field" title="The sustain pedal (pedal/auto-pedal.js). Most MIDI files made in a sequencer or exported from a score have none, and the piano sounds dry and choppy without it. As written, else automatic: the file's own pedal where it has one, otherwise one worked out from the notes: pedalled where the harmony rings, changed where it moves (a new bass note, a clash with what is still sounding), lifted for staccato, rests and muddy low runs, each change a legato pedal just after the new notes as pianists do. Automatic: that pedal in place of the file's. None: no pedal at all. The readout says what is playing."><label>Sustain pedal <small id="pedalV"></small></label><select id="pedalMode"><option value="missing" selected>As written, else automatic</option><option value="file">As written only</option><option value="always">Automatic</option><option value="off">None</option></select></div>
+    <div class="field" title="How the automatic pedal plays. Classical: fitted to the pedalling of 113 piano files (pedal/README.md). Romantic: more pedal and longer, for Chopin, Liszt, Rachmaninoff. Impressionist: held through passing dissonance. Dry: little pedal, for Bach, Mozart, counterpoint and scales. Pop: a change on every chord, on the beat."><label>Pedal style</label><select id="pedalStyle"><option value="classical" selected>Classical</option><option value="romantic">Romantic</option><option value="impressionist">Impressionist</option><option value="dry">Dry</option><option value="pop">Pop</option></select></div>
+    <label class="chk" title="The soft pedal (CC 67), worked out from the dynamics where the file has none: down through each soft passage of 4 s or more (the music quieter than about mp and than the rest of the piece), lifted before the next louder one; nothing for a file whose notes all have one loudness. Her left foot plays it. The physical piano plays it 15% softer with a veiled tone; the soundfont pianos take no notice."><input type="checkbox" id="unaCorda" checked> Una corda for soft passages</label>
     <div class="field" title="How high the hands go above the keys: scales every lift (preparation, bounce and lift-off) after the time limits, so at 2× even fast passages come off the keys"><label>Lift height</label><input type="range" id="lifth" min="0" max="2.5" step="0.1" value="1"><span id="lifthV">1×</span></div>
     <div class="field" title="How much the wrist leads the hand up and down, gives on impact and dips under long notes"><label>Wrist flexibility</label><input type="range" id="wflex" min="0" max="2" step="0.1" value="1"><span id="wflexV">1×</span></div>
     <div class="field" title="How much the forearm turns in running notes and broken figures: the hand rolls toward the thumb or the little finger about to play (tremolos, broken octaves, Alberti bass rock it; chords stay level)"><label>Forearm rotation</label><input type="range" id="frot" min="0" max="2.5" step="0.1" value="1"><span id="frotV">1×</span></div>
@@ -500,6 +503,7 @@
     import { midiToSchedule } from './notation3d/midi-score.js'
     import { assignHands, handModeOf, HAND_MODES, DEFAULT_HAND_MODE } from './fingering/hands.js'
     import { performedSchedule, describePerformed } from './pianist/performed.js'
+    import { applyAutoPedal, beatsFromMidi, describeAutoPedal } from './pedal/auto-pedal.js'
     import { createContactDetector, simulateContacts, describeContacts } from './pianist/fingertips.js'
     import { createHandsDriver } from './pianist/hand-driver.js'
     import { loudnessScale } from './fingering/motion.js'
@@ -1689,6 +1693,15 @@
       const s = sounding(), notes = fromFingers() ? NO_NOTES : s.notes, ccs = s.controlChanges || [], K = keysAt
       if (K.src !== notes) { K.src = notes; K.t = null }   // (the schedule changed under the keys)
       if (K.t == null || t < K.t || t > K.t + 0.5) {
+    // the sustain pedal (pedal/auto-pedal.js): the file's, else one worked out from the notes;
+    // the schedule's control changes are rewritten in place, so the hands' schedules follow
+    const pedalSong = s => { applyAutoPedal(s, { mode: $('pedalMode').value, style: $('pedalStyle').value, unaCorda: $('unaCorda').checked, beats: s.beats }); $('pedalV').textContent = describeAutoPedal(s.autoPedal) }
+    $('pedalMode').onchange = $('pedalStyle').onchange = $('unaCorda').onchange = () => {
+      if (!song) return
+      pedalSong(song)
+      songTarget.allSoundOff(); loaded = null; reloadSchedule()
+    }
+    window.__pianist.pedal = () => song?.autoPedal
         releaseKeys(); K.idx = 0; K.cc = 0
         while (K.idx < notes.length && notes[K.idx].time < t) { const n = notes[K.idx++]; if (n.time + n.duration > t) { keyOn(n); K.active.push(n) } }
         while (K.cc < ccs.length && ccs[K.cc].time <= t) { const c = ccs[K.cc++]; songCC(c.controller, c.value) }
@@ -1859,6 +1872,7 @@
       $('songTitle').textContent = label || songLabel(url)
       setStatus('Loading song…')
       try { await loadSong(await (await fetch(encodeURI(url))).arrayBuffer(), label, at) }
+        s.beats = beatsFromMidi(midi); pedalSong(s)
       catch (e) { setStatus('Could not load song: ' + e.message, true, 5000) }
     }
     $('openFile').onclick = () => { closePops(); $('file').click() }
@@ -1965,6 +1979,7 @@
     // lesson mode on the main view: #030's falling notes on the keys she plays (pianist/lesson.js), in the studio's Lesson folder
     lessonMode = createLessonMode(settings, lesson, { camera, bokeh })
     window.__settings = settings
+        K('pedal', 'pedalMode'), K('pedalstyle', 'pedalStyle', { when: st => !['file', 'off'].includes(st.pedalMode) }), K('unacorda', 'unaCorda', { when: st => !['file', 'off'].includes(st.pedalMode) }),
     // the studio panel (ui/studio.js): every setting, drawn from the schema, with the hands' baked tracks,
     // on ?studio=1 or the ` key; the menus keep the short list (ui/menus.js PIANIST_TAIL), the rest is there
     mountStudio(settings, { on: params.get('studio') === '1', trim: true, hands: () => rig, overrides: rig.overrides, song: { duration: () => scheduler?.duration || 0, seek: t => seekTo(t) } })
@@ -2662,6 +2677,7 @@
           camera.position.copy(c.pos); controls.target.copy(c.target); camera.fov = c.fov; camera.updateProjectionMatrix(); camera.lookAt(c.target)
           focusOn = c.focus === 'hands' ? handsAt : c.focus === 'target' ? c.target : rig.pos('head'); wide = c.wide
           window.__shotInfo = { ...c.shot, label: SPOTS[c.shot.name].label }
+          pedalSong(s)
         } else if (SEQ_MOVES[params.get('move')]) {
           const c = director.sequence(VIEWS[view], params.get('move'), T, { head: rig.pos('head'), hands: handsAt }, camOut)
           camera.position.copy(c.pos); controls.target.copy(c.target); camera.fov = c.fov; camera.updateProjectionMatrix(); camera.lookAt(c.target)

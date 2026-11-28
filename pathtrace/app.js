@@ -20,6 +20,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend } from '../soundfont-engine/src/index.js'
 import { midiToSchedule } from '../notation3d/midi-score.js'
+import { applyAutoPedal, beatsFromMidi, describeAutoPedal } from '../pedal/auto-pedal.js'
 import { exportVideo, exportAudio, exportPlan, exportSupported, defaultBitrate } from '../notation3d/video-export.js'
 import { createRenderLock } from './render-lock.js'
 import { chooseParts, newJob, writeJob, writeText, openJob, pickFolder, jobLeft, jobDone, settingsOf } from './parts.js'
@@ -1297,6 +1298,20 @@ export async function boot(plug = {}) {
         releaseKeys()
       },
     }
+    // the sustain pedal (pedal/auto-pedal.js): the file's, else one worked out from the notes
+    const pedalSong = s => { applyAutoPedal(s, { mode: $('pedalMode').value, style: $('pedalStyle').value, unaCorda: $('unaCorda').checked, beats: s.beats }); $('pedalV').textContent = describeAutoPedal(s.autoPedal) }
+    $('pedalMode').onchange = $('pedalStyle').onchange = $('unaCorda').onchange = () => {
+      if (!song) return
+      pedalSong(song)
+      if (!scheduler) return
+      const was = scheduler.playing, t = songNow()
+      if (was) scheduler.pause()
+      songTarget.allSoundOff(); keysAt.t = null
+      scheduler.load(song); scheduler.seek(Math.min(t, scheduler.duration))
+      music.songT = scheduler.currentTime; music.wall = performance.now()
+      if (was) scheduler.play()
+    }
+    window.__pianist.pedal = () => song?.autoPedal
     function songCC(cc, v) {
       if (cc === 64) { pedals[2] = v >= 64; piano.setSustain(pedals[2]) }
       if (cc === 67) piano.setPedal(0, pedals[0] = v >= 64)
@@ -1428,6 +1443,7 @@ export async function boot(plug = {}) {
         if (!s.notes.length) throw new Error('no notes in file')
         s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
         s.title = s.title || String(name || '').replace(/\.midi?$/i, '')
+        s.beats = beatsFromMidi(midi); pedalSong(s)
         song = s; fingered = false
         plug.onSong?.(s, midi, app)
         attachLiner(midi, songFile || name, s.duration)
@@ -1535,6 +1551,7 @@ export async function boot(plug = {}) {
         K('gaze'), K('expr'), K('rest', 'restAfter'), K('hips'), K('posture'), K('reach'), K('rock'), K('sway'), K('nod'), K('glances'),
         K('armw'), K('lifth'), K('wflex'), K('frot'), K('elbow', 'elbowLead'), K('liftoff'), K('bench', 'benchDist'), K('benchh', 'benchH'),
         K('touch'), K('fingering'), K('hands'),
+        K('pedal', 'pedalMode'), K('pedalstyle', 'pedalStyle', { when: st => !['file', 'off'].includes(st.pedalMode) }), K('unacorda', 'unaCorda', { when: st => !['file', 'off'].includes(st.pedalMode) }),
       ] },
       { id: 'camera', label: 'Camera', items: [
         K('move', 'camMove'), K('dpreset', 'dirPreset'), K('pace', 'dirPace'), K('favour', 'dirBias'), K('trans', 'dirTrans'), K('dstill', 'dirStill'), K('dmix', 'dirMix'),
@@ -2409,6 +2426,7 @@ export async function boot(plug = {}) {
           s.tempos = (midi.header.tempos || []).map(x => ({ time: x.time ?? midi.header.ticksToSeconds(x.ticks), bpm: x.bpm }))
           s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= LOW && n.midi <= HIGH)
           s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
+          s.beats = beatsFromMidi(midi); pedalSong(s)
           song = s
           await plug.onSong?.(s, midi, app)
           fingerInWorker(s.notes)
