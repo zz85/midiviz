@@ -73,6 +73,7 @@ const UNIFORMS_GLSL = /* glsl */`
 	uniform float uRvBand;     // seconds of noise in the edge
 	uniform int uRvKeepStaff;  // 1 = staff lines always shown
 	uniform float uRvFly;      // 0 = unplayed ink materialises, 1 = flies in from the right, 2 = swirls in along the curl field
+	uniform int uRvEase;       // fly / swirl tween: 0 linear, 1 ease in, 2 ease out, 3 ease in-out, 4 overshoot
 	uniform float uRvGroup;    // 1 = a note flies with its stem, beam, flag, accidentals and dots, as one unit
 	uniform float uRvFlyDur;   // seconds a piece of ink is in flight
 	uniform float uRvFlyDist;  // staff spaces it starts from
@@ -139,7 +140,13 @@ const FLY_VS = /* glsl */`
 		rvActive = true;
 		if (u >= 1.0) { rvScale = 0.0; return; } // not in flight yet: collapsed, draws nothing
 		float h1 = rvHash(vec3(rvPiv.xy * 1.37, 3.1)), h2 = rvHash(vec3(rvPiv.yx * 2.11, 7.7)), h3 = rvHash(vec3(rvPiv.xy * 0.73, 1.9));
-		float k = u * u;
+		// k = share of the flight still to go, from the tween of progress p = 1 - u
+		float p = 1.0 - u, k;
+		if (uRvEase == 0) k = u;
+		else if (uRvEase == 1) k = 1.0 - p * p * p;                                   // slow start, fast landing
+		else if (uRvEase == 3) k = 1.0 - (p < 0.5 ? 4.0 * p * p * p : 1.0 - pow(-2.0 * p + 2.0, 3.0) / 2.0);
+		else if (uRvEase == 4) { float q = p - 1.0; k = -(2.70158 * q * q * q + 1.70158 * q * q); } // overshoots its spot, settles back
+		else k = u * u;                                                                // fast start, slow landing
 		bool swirl = uRvFly > 1.5;
 		vec3 axis = normalize(vec3(h1 - 0.5, h2 - 0.5, h3 - 0.5) + vec3(0.0, 0.35, 0.0));
 		float ang = k * (swirl ? 6.0 + 6.0 * h2 : 3.0 + 4.0 * h2) * (h3 < 0.5 ? -1.0 : 1.0);
@@ -490,7 +497,7 @@ const glyphKind = name => name.startsWith('notehead') ? 'head' : name.startsWith
 export class ScoreReveal {
 	constructor(stage) {
 		this.stage = stage
-		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc' }
+		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc', ease: 'out' }
 		this.uniforms = {
 			uRvTex: { value: new THREE.DataTexture(new Float32Array([0]), 1, 1, THREE.RedFormat, THREE.FloatType) },
 			uRvRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -502,6 +509,7 @@ export class ScoreReveal {
 			uRvKeepStaff: { value: 0 },
 			uRvFly: { value: 0 },
 			uRvGroup: { value: 0 },
+			uRvEase: { value: 2 },
 			uRvFlyDur: { value: 1.4 },
 			uRvFlyDist: { value: 16 },
 			uRvEdgeColor: { value: new THREE.Color(1.6, 0.9, 0.4) },
@@ -552,6 +560,7 @@ export class ScoreReveal {
 		U.uRvKeepStaff.value = o.keepStaves ? 1 : 0
 		U.uRvFly.value = o.arrive === 'fly' ? 1 : o.arrive === 'curl' ? 2 : 0
 		U.uRvGroup.value = o.flyUnits ? 1 : 0
+		U.uRvEase.value = { linear: 0, in: 1, out: 2, inout: 3, back: 4 }[o.ease] ?? 2
 		U.uRvFlyDur.value = o.flyDur
 		U.uRvFlyDist.value = o.flyDist
 		// pieces in flight leave their chunk's bounds, so nothing of the score is culled while they fly
