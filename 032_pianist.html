@@ -388,7 +388,7 @@
     <div class="field" title="Chopin: the 4th finger is not avoided, the 5th takes the outer voice of a chord (the top in the right hand, the bass in the left), the 3rd sings long melody notes. Standard: the usual textbook rules"><label>Fingering</label><select id="fingering"><option value="standard" selected>Standard</option><option value="chopin">Chopin</option></select></div>
     <label class="chk" title="Play the fingering on a copy of her hands first; where a fingertip cannot stay on a key it holds, finger that chord another way, and keep the new fingering only if her hands then miss fewer keys (after Mechanical Pianist). Takes a few seconds after a song loads; she starts with the plain fingering"><input type="checkbox" id="replanOn"> Check on her hands <small id="replanV"></small></label>
     <div class="field" title="Which hand plays each note. Automatic, with the tracks' hand crossings (the default): the fingering's own split, except in the passages where the MIDI's hand tracks cross (the left hand's track above the right's, as in the Goldberg's variations for two manuals), which keep the tracks' split. From the score's tracks: where the MIDI names its tracks for the hands (Right hand / Left hand, RH / LH, treble / bass), or writes one piano part as two staff tracks of one name, the upper first (MuseScore and webmscore.html do), the edition's own split, hand crossings included; other files fall back to automatic. Automatic: the fingering chooses the split that its fingers play most easily."><label>Hands <small id="handsV"></small></label><select id="hands"></select></div>
-    <div class="field" title="What the piano sounds and which keys go down. The MIDI file: every note as written, for its written length (the hands play what they can of it). What her hands play: the notes her fingers reach, each sounding until the finger lets go; a key the fingering left unfingered (more than five at once with nothing to take them) stays silent, and a key the hand lets go early (to leap, to bounce on a repeated chord, or because it has moved on) stops sounding there. Her fingertips: each key goes down as her solved fingertip is down on it (the planned press past half, the tip on the key), and up as it leaves; a finger that can't reach its key plays nothing. The sound comes from a second pair of hands run ahead by the measured audio delay, so a note is heard as her finger reaches the key; the readout counts the notes sounded and missed. The sustain pedal is as written in every case."><label>Piano plays <small id="playedV"></small></label><select id="played"><option value="midi" selected>The MIDI file</option><option value="hands">What her hands play</option><option value="fingers">Her fingertips (live)</option></select></div>
+    <div class="field" title="What the piano sounds and which keys go down. The MIDI file: every note as written, for its written length (the hands play what they can of it). What her hands play: the notes her fingers reach, each sounding until the finger lets go; a key the fingering left unfingered (more than five at once with nothing to take them) stays silent, and a key the hand lets go early (to leap, to bounce on a repeated chord, or because it has moved on) stops sounding there. Her fingertips: each key goes down as her solved fingertip is down on it (the planned press past half, the tip on the key), and up as it leaves; a finger that can't reach its key plays nothing. The sound comes from a second pair of hands playing the same fingering: once the fingering is in, they play the whole piece through (a few seconds) and the piano plays what they sounded, on the audio clock, however slowly the picture runs; until then they play live, run ahead by the measured audio delay. The readout counts the notes sounded and missed. The sustain pedal is as written in every case."><label>Piano plays <small id="playedV"></small></label><select id="played"><option value="midi" selected>The MIDI file</option><option value="hands">What her hands play</option><option value="fingers">Her fingertips (live)</option></select></div>
     <div class="field" title="With Piano plays = Her fingertips: how loud each note sounds. As written: the MIDI file's velocity. From the fingertip's speed: how fast her fingertip goes through the key, read on the piece's own scale; a quiet note is pressed slowly, a loud one struck fast, and where a finger has no time for a slow press (the same finger again within 60-100 ms) the note comes out louder than written, as a pianist's would."><label>Velocity</label><select id="velSrc"><option value="written" selected>As written</option><option value="strike">From the fingertip's speed</option></select></div>
     <div class="sect">Hands and arms<small>wrist strokes: lifts, drops, bounces</small></div>
     <div class="field" title="How much loudness comes from the arm: before a loud note the hand lifts in the time it has and falls into the key (0 = fingers only, the hand stays on the keys)"><label>Arm weight</label><input type="range" id="armw" min="0" max="2" step="0.1" value="1"><span id="armwV">1×</span></div>
@@ -1003,7 +1003,7 @@
     // Velocity (?vel=strike): the written one, or the fingertip's speed through the key (motion.js `strike`)
     $('velSrc').value = params.get('vel') === 'strike' ? 'strike' : 'written'
     $('velSrc').onchange = () => setVelocitySource()
-    function setVelocitySource() { const sc = $('velSrc').value === 'strike' && earNotes ? loudnessScale(earNotes) : null; keysDet.setScale(sc); earDet?.setScale(sc) }
+    function setVelocitySource() { const sc = $('velSrc').value === 'strike' && earNotes ? loudnessScale(earNotes) : null; keysDet.setScale(sc); earDet?.setScale(sc); if (fromFingers()) bakeFingers() }
     $('hairColor').oninput = () => hair.setColor($('hairColor').value)
     $('dressColor').oninput = () => dress.setColor($('dressColor').value)
     $('hairDensity').onchange = () => hair.setDensity(+$('hairDensity').value)
@@ -1581,21 +1581,43 @@
     let played = null, loaded = null   // (loaded: the schedule the scheduler holds)
     // (fingers: the scheduler holds the hands' schedule for its clock, its pedals and its end; the notes come from the fingertips)
     const fromFingers = () => $('played').value === 'fingers'
-    const sounding = () => $('played').value !== 'midi' && played ? played : song
-    const showPerformed = () => { $('playedV').textContent = fromFingers() ? (earDet ? describeContacts(earDet.stats) : '') : $('played').value === 'hands' ? (played ? describePerformed(played.stats) : song ? 'working out the fingering…' : '') : '' }
+    const sounding = () => fromFingers() && fingerSched ? fingerSched : $('played').value !== 'midi' && played ? played : song
+    const showPerformed = () => { $('playedV').textContent = fromFingers() ? (fingerSched ? describeContacts(fingerSched.stats) : earDet ? describeContacts(earDet.stats) + (earNotes ? ' (live, until the whole piece is played through)' : '') : '') : $('played').value === 'hands' ? (played ? describePerformed(played.stats) : song ? 'working out the fingering…' : '') : '' }
     // Her fingertips (pianist/fingertips.js): the keys go down under her hands'
-    // solved fingertips; the sound comes from a second pair of hands, the
-    // ear's, run ahead of the picture by the measured audio delay (avs.lag),
-    // so a note fired now is heard as her finger reaches the key. Both pairs
-    // play the same fingering; the ear's has no rig (no elbow, posture or
-    // crossing lift), so on a rare key the two can differ.
+    // solved fingertips; the sound is what a second pair of hands, the ear's,
+    // sounds playing the same fingering. Once the fingering is in, the ear
+    // plays the whole piece through offline (simulateContacts, a few
+    // seconds, in slices) and the scheduler plays what it sounded, on the
+    // audio clock as the other choices are (fingerSched). Until then the ear
+    // runs live, ahead of the picture by the measured audio delay (avs.lag),
+    // a step of EAR_STEP at a time each frame: that hears a frame late at
+    // worst, but a frame longer than half a second (a heavy scene, the
+    // studio open, a busy machine) made it start again where the picture
+    // was and drop every note in between, so a run of quick notes went
+    // silent. The ear's hands have no rig (no elbow, posture or crossing
+    // lift), so on a rare key the two pairs can differ.
     let ear = null, earDet = null, earNotes = null, earT = null
     const EAR_STEP = 1 / 240
+    let fingerSched = null, fingerBake = 0
+    async function bakeFingers() {
+      const notes = earNotes, s = song, strike = $('velSrc').value === 'strike', touch = rig.hands.touch
+      const of = fingerSched?.of
+      if (of && of.notes === notes && of.song === s && of.strike === strike && of.touch === touch) return   // (played through already)
+      const job = ++fingerBake
+      if (fingerSched) { fingerSched = null; reloadSchedule() }
+      if (!notes || !s) return
+      const r = await simulateContacts(notes, rig.dims.R, { touch, fps: 120, strikeVelocity: strike, yieldMs: 8, cancelled: () => job !== fingerBake })
+      if (!r || job !== fingerBake || song !== s) return
+      fingerSched = { ...s, notes: r.notes, controlChanges: s.controlChanges || [], stats: r.stats, of: { notes, song: s, strike, touch } }
+      if (fromFingers()) { songTarget.allSoundOff(); reloadSchedule() }
+      showPerformed()
+    }
     const keysDet = createContactDetector(rig.hands, { on: (p, v) => piano.noteOn(p, v), off: p => piano.noteOff(p) })
     function ensureEar() {
       if (!ear) { ear = createHandsDriver(rig.dims.R); earDet = createContactDetector(ear, { on: (p, v) => { if (soundReady) engine.noteOn(p, v, 0) }, off: p => engine.noteOff(p, 0) }) }
       ear.touch = rig.hands.touch
       if (earNotes) { ear.setNotes(earNotes.map(n => ({ ...n }))); setVelocitySource() }
+      else bakeFingers()
     }
     // hand the scheduler the schedule it should play, keeping its place
     // (the worklet keeps its clock through a load; the keys restart on it)
@@ -1618,8 +1640,9 @@
       audioContext: audioCtx,
       resume: () => audioCtx.resume(),
       // sound only: the keys and pedals follow the picture's clock (driveKeys)
-      noteOn(m, v, c) { if (c === 9 || fromFingers()) return; if (soundReady) engine.noteOn(m, v, c) },
-      noteOff(m, c) { if (c === 9 || fromFingers()) return; engine.noteOff(m, c) },
+      // (her fingertips: the live ear's own notes until the piece has been played through on it)
+      noteOn(m, v, c) { if (c === 9 || (fromFingers() && !fingerSched)) return; if (soundReady) engine.noteOn(m, v, c) },
+      noteOff(m, c) { if (c === 9 || (fromFingers() && !fingerSched)) return; engine.noteOff(m, c) },
       controlChange(c, cc, v) { engine.controlChange(c, cc, v) },
       allSoundOff() {
         for (let c = 0; c < 16; c++) engine.controlChange(c, 64, 0)
@@ -1797,7 +1820,7 @@
         if (!s.notes.length) throw new Error('no notes in file')
         s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
         s.title = s.title || String(name || '').replace(/\.midi?$/i, '')
-        song = s; fingered = false; played = null; earNotes = null; if (fromFingers()) ensureEar(); showPerformed()
+        song = s; fingered = false; played = null; earNotes = null; fingerSched = null; ++fingerBake; if (fromFingers()) ensureEar(); showPerformed()
         attachLiner(midi, songFile || name, s.duration)
         rig.clear()
         fingerInWorker(s.notes)
@@ -2013,7 +2036,7 @@
       rig.update(t, dt)
       if (fromFingers() && song && playing) {
         keysDet.update()
-        if (!offline && ear) {
+        if (!offline && ear && !fingerSched) {
           // the ear's hands ahead by the audio delay, less the user's A/V
           // offset (which puts the sound later), in steps of EAR_STEP so a
           // note's onset isn't quantized to the frame (a frame at 60 Hz is 17 ms)
