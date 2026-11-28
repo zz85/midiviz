@@ -27,7 +27,7 @@ import { installAcoustics, offlineHall, acousticParams, rt60Of, ROOMS, SEATS } f
 import { buildGrandPiano, LOW, HIGH, DIM, FINISHES } from '../concertstage/concert-grand.js'
 import { loadUprightPiano } from '../pianist/upright-piano.js'
 import { loadAfterglowPiano } from '../pianist/afterglow-piano.js'
-import { createLessonView, LESSON_VIEWS } from '../pianist/lesson.js'
+import { createLessonView, createLessonMode, LESSON_VIEWS } from '../pianist/lesson.js'
 import { loadCharacter } from '../pianist/character.js'
 import { loadAltCharacter, MODELS } from '../pianist/alt-model.js'
 import { graftPianistHands } from '../pianist/hand-graft.js'
@@ -144,6 +144,7 @@ export async function boot(plug = {}) {
     // the lesson view (falling notes) for the hands half of a stacked Short
     const lesson = createLessonView({ piano, DIM, LOW, HIGH })
     scene.add(lesson.group)
+    let lessonMode = null   // lesson mode on the main view (the studio's Lesson folder), made with the settings
     if (piano.mirror) piano.mirror.material.uniforms.strength.value = 0.55
     // her bench, moved in to fit a 165 cm pianist
     piano.bench.position.z = 47
@@ -1565,6 +1566,8 @@ export async function boot(plug = {}) {
       if ((figure || face) && hair && (hair.kind === 'strands' || hair.cloth)) jobs.push(setHair($('hairStyle').value))
       return Promise.all(jobs).then(() => { if (skin || !jobs.length) applyLook() })
     } })
+    // lesson mode on the main view: #030's falling notes on the keys she plays (pianist/lesson.js), in the studio's Lesson folder
+    lessonMode = createLessonMode(settings, lesson, { camera, bokeh, available: !GPU })   // (its shaders are GLSL: not on the WebGPU renderer)
     // the studio panel (ui/studio.js): every setting, drawn from the schema, with the hands' baked tracks,
     // on ?studio=1 or the ` key; the menus keep the short list (ui/menus.js PIANIST_TAIL), the rest is there
     mountStudio(settings, { on: params.get('studio') === '1', trim: true, hands: () => rig, overrides: rig.overrides, song: { duration: () => scheduler?.duration || 0, seek: t => seekTo(t) } })
@@ -1749,9 +1752,14 @@ export async function boot(plug = {}) {
       if (!offline) { liner.update(songNow()); plug.onFrame?.(songNow(), app) }
       // nothing to post-process on the light path: draw straight to the screen
       if (stacked) drawStacked(t, dt, cameraSubjects)
-      else if (stageSets.draw()) {}
-      else if (!GPU && LOWQ && !bokeh.enabled && !bloom.enabled && !$('filmGrain').checked) renderer.render(scene, camera)
-      else composer.render()
+      else {
+        // (lesson mode: the lane over this picture, from a lesson camera or the page's own)
+        const lessonOn = lessonMode?.before(t, renderer.getSize(_sz).y * renderer.getPixelRatio())
+        if (stageSets.draw()) {}
+        else if (!GPU && LOWQ && !bokeh.enabled && !bloom.enabled && !$('filmGrain').checked) renderer.render(scene, camera)
+        else composer.render()
+        if (lessonOn) lessonMode.after()
+      }
     }
     // ── Stacked Short: her above, the hands below ──
     // The composer is sized to one half; each half is rendered into its own
@@ -1762,7 +1770,6 @@ export async function boot(plug = {}) {
     // [her, the hands] in pixels: Split (her / hands) shares the frame
     const stackHs = h => { const a = Math.round((h - stackGap(h)) * (+$('exSplit').value || 50) / 100); return [a, h - stackGap(h) - a] }
     const stackH = h => Math.max(...stackHs(h))   // (the composer: the taller half; the other is drawn into it, scaled)
-    const lessonCam = new THREE.Vector3(), lessonTgt = new THREE.Vector3(), lessonFit = { key: '' }
     const _sz = new THREE.Vector2(), _topPos = new THREE.Vector3(), _topTgt = new THREE.Vector3(), _clear = new THREE.Color()
     // each half's lens: the aspect of its own viewport (zoomed out a little when
     // it's taller than 16:10, as the page does for a phone held upright)
@@ -1779,39 +1786,10 @@ export async function boot(plug = {}) {
       lens(w, hb)
       if ($('exHandsHalf').value === 'lesson') {
         // the lesson view (first person or from above): the whole keyboard across
-        // the half (moved back until 130 cm of keys fit its width), sharp throughout
-        const LV = LESSON_VIEWS[$('exLessonView').value] || LESSON_VIEWS.first
-        lessonTgt.fromArray(LV.target); lessonCam.fromArray(LV.pos)
-        camera.fov = LV.fov; camera.updateProjectionMatrix()
-        lesson.setTilt(LV.tilt)
-        if (LV.fit === 'fov') {
-          // (in front of her face: the lens widened until both ends of the keyboard
-          // fit, and tilted so its front edge sits near the bottom of the half and
-          // the lane rises above it; worked out once per half's shape)
-          const key = `${camera.aspect.toFixed(3)},${camera.zoom.toFixed(3)}`
-          if (lessonFit.key !== key) {
-            const P = new THREE.Vector3(), aim = new THREE.Vector3()
-            const ndc = (x, y, z) => P.set(x, y, z).project(camera)
-            let fov = LV.fov, ty = LV.target[1]
-            for (; fov <= 90; fov += 1) {
-              camera.fov = fov; camera.updateProjectionMatrix()
-              let lo = DIM.KEY_TOP - 60, hi = DIM.KEY_TOP + 160
-              for (let i = 0; i < 24; i++) {
-                ty = (lo + hi) / 2
-                camera.position.copy(lessonCam); camera.lookAt(aim.set(0, ty, LV.target[2])); camera.updateMatrixWorld()
-                if (ndc(0, DIM.KEY_TOP, 2).y < -0.84) hi = ty; else lo = ty
-              }
-              if (Math.abs(ndc(66, DIM.KEY_TOP, 2).x) < 0.96) break
-            }
-            lessonFit.key = key; lessonFit.fov = fov; lessonFit.ty = ty
-          }
-          camera.fov = lessonFit.fov; camera.updateProjectionMatrix()
-          lessonTgt.set(0, lessonFit.ty, LV.target[2])
-        } else {
-          const half = Math.tan(camera.fov * Math.PI / 360) / camera.zoom * camera.aspect, need = 66 / half
-          lessonCam.sub(lessonTgt).setLength(Math.max(need, lessonCam.length())).add(lessonTgt)
-        }
-        camera.position.copy(lessonCam); camera.lookAt(lessonTgt)
+        // the half (moved back until 130 cm of keys fit its width, or for First person
+        // its lens widened until they do), sharp throughout
+        lesson.placeCamera(camera, $('exLessonView').value)
+        lesson.setTilt((LESSON_VIEWS[$('exLessonView').value] || LESSON_VIEWS.first).tilt)
         lesson.update(t, hb)
         bokeh.enabled = false
         lesson.begin()

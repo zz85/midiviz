@@ -1,0 +1,44 @@
+// Lesson mode on the pianist pages, headless: #032 and #045 with ?lesson=1 and each camera.
+// Checks: the studio has a Lesson folder with its bindings; with a song playing, notes are on
+// the lane; the page's camera comes back after the frame (a lesson camera borrows it); the
+// address bar keeps lesson, lcam, ldir; no page errors. Screenshots go to tmp/lesson/.
+//   node pianist/test/lesson-pages.mjs
+// Needs the parent folder served (BASE), playwright-core (PLAYWRIGHT) and a Chromium (CHROME), as ui/test/studio-pages.mjs.
+const BASE = process.env.BASE || 'http://127.0.0.1:8000/midiviz/'
+const PW = process.env.PLAYWRIGHT || '/tmp/pw/node_modules/playwright-core/index.mjs'
+const CHROME = process.env.CHROME || `${process.env.HOME}/.cache/ms-playwright/chromium-1194/chrome-linux/chrome`
+const OUT = new URL('../../tmp/lesson/', import.meta.url).pathname
+const { chromium } = await import(PW)
+const b = await chromium.launch({ executablePath: CHROME, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] })
+let fails = 0; const check = (ok, w) => { console.log(ok ? 'ok  ' : 'FAIL', w); if (!ok) fails++ }
+const PAGES = [
+  ['032_pianist.html', () => window.__stageSets && window.__settings && window.__pianist],
+  ['045_pathtracer.html', () => window.__pianist?.pt && window.__settings],
+]
+const CASES = [['first', 'fall'], ['top', 'fountain'], ['page', 'both']]
+for (const [page, ready] of PAGES) for (const [cam, dir] of CASES) {
+  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.setDefaultTimeout(0)
+  const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errs.push(m.text().slice(0, 160)) })
+  await p.goto(`${BASE}${page}?q=low&hairsim=0&clothsim=0&start=0&studio=1&lesson=1&lcam=${cam}&ldir=${dir}&at=12`)
+  await p.waitForFunction(ready, null, { timeout: 300000 })
+  await p.waitForFunction(() => [...document.querySelectorAll('.studio .tp-fldv_t')].some(e => e.textContent === 'Lesson'), null, { timeout: 60000 })
+  const tag = `${page} lcam=${cam} ldir=${dir}:`
+  // play a few seconds into the song
+  await p.evaluate(() => document.getElementById('playBtn')?.click())
+  await p.waitForTimeout(6000)
+  const r = await p.evaluate(() => {
+    const S = window.__settings, st = document.querySelector('.studio')
+    const folder = [...st.querySelectorAll('.tp-fldv')].find(f => f.querySelector('.tp-fldv_t')?.textContent === 'Lesson')
+    return { on: S.get('lesson'), cam: S.get('lessonCam'), dir: S.get('lessonDir'), tilt: S.get('lessonTilt'), n: folder ? folder.querySelectorAll('.tp-lblv').length : 0, q: S.query(location.search).toString(), notes: window.__lesson?.view.count ?? -1, keys: window.__lesson?.view.on?.size ?? -1, group: window.__lesson?.view.group.visible }
+  })
+  check(r.on && r.cam === cam && r.dir === dir, `${tag} read from the link (tilt ${r.tilt})`)
+  check(r.notes > 0 && r.group === false, `${tag} ${r.notes} notes on the lane, ${r.keys} keys lit; the lane hidden between frames`)
+  check(r.n === 8, `${tag} Lesson folder with ${r.n} bindings`)
+  check(/lesson=1/.test(r.q) && (cam === 'first' || r.q.includes(`lcam=${cam}`)) && (dir === 'fall' || r.q.includes(`ldir=${dir}`)), `${tag} kept in the address bar: ${r.q.split('&').filter(x => /^l/.test(x)).join('&')}`)
+  await p.screenshot({ path: `${OUT}${page.slice(0, 3)}_${cam}_${dir}.png` })
+  check(!errs.length, `${tag} no page errors${errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''}`)
+  await p.close()
+}
+await b.close()
+console.log(fails ? `${fails} failed` : 'all passed')
+process.exit(fails ? 1 : 0)
