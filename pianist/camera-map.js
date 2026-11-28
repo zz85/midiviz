@@ -18,7 +18,9 @@
 const TRUE_R = 150, LOG_K = 100
 const squash = d => d <= TRUE_R ? d : TRUE_R + LOG_K * Math.log(d / TRUE_R)
 export const KIND_COLORS = { hands: '#f0b35a', pianist: '#ef7f9a', piano: '#6cb8f0' }
-const SIZE_NAMES = ['Close', 'Medium', 'Far']
+// a view's band on the map: 'x' for an extreme close-up (a spot's xcu), else its size
+const band = c => c.xcu ? 'x' : c.size
+const BAND_NAMES = { x: 'Extreme close', 0: 'Close', 1: 'Medium', 2: 'Far' }
 const KIND_NAMES = { hands: 'Hands', pianist: 'Her', piano: 'Piano' }
 
 // the sketch: a grand's rim (plan), the keyboard, the bench and a stick figure
@@ -37,7 +39,7 @@ const HEAD = [0, 122, 29]
  * @param {object} o
  * @param {HTMLElement} o.mount      where the map goes
  * @param {() => object} o.views     the page's VIEWS (read on every draw: a Short reframes them)
- * @param {{k:string,label:string,size:number,kind:string}[]} o.entries  the views on the map
+ * @param {{k:string,label:string,size:number,kind:string,xcu?:boolean}[]} o.entries  the views on the map
  * @param {() => string} o.current   the view chosen now ('auto', 'orbit' or a key)
  * @param {() => ({shot?:string, pos?:{x,y,z}, target?:{x,y,z}})} [o.live] the camera as it is now
  * @param {(k:string) => boolean} [o.disabled]  views not to offer (portrait)
@@ -53,7 +55,7 @@ export function createCameraMap(o) {
   const chips = wrap.querySelector('.camMapChips')
 
   // filters: shot size and subject; a view outside them is drawn faint and can't be picked
-  const show = { size: new Set([0, 1, 2]), kind: new Set(['hands', 'pianist', 'piano']) }
+  const show = { size: new Set(['x', 0, 1, 2]), kind: new Set(['hands', 'pianist', 'piano']) }
   const chip = (group, val, text, color) => {
     const b = document.createElement('button')
     b.className = 'camChip on'; b.type = 'button'; b.textContent = text
@@ -69,7 +71,7 @@ export function createCameraMap(o) {
     b.dataset.g = group; b._v = val
     chips.append(b)
   }
-  for (const s of [0, 1, 2]) chip('size', s, SIZE_NAMES[s])
+  for (const s of ['x', 0, 1, 2]) chip('size', s, BAND_NAMES[s])
   chips.append(Object.assign(document.createElement('span'), { className: 'camChipGap' }))
   for (const k of ['hands', 'pianist', 'piano']) chip('kind', k, KIND_NAMES[k], KIND_COLORS[k])
 
@@ -140,7 +142,7 @@ export function createCameraMap(o) {
     if (!p) return null
     const f = norm([vs.target[0] - P[0], vs.target[1] - P[1], vs.target[2] - P[2]])
     const r = norm(cross(f, [0, 1, 0])), u = cross(r, f)
-    const on = show.size.has(c.size) && show.kind.has(c.kind) && !o.disabled?.(c.k)
+    const on = show.size.has(band(c)) && show.kind.has(c.kind) && !o.disabled?.(c.k)
     const sel = c.k === o.current(), live = c.k === o.live?.()?.shot, hot = c.k === hover
     const col = KIND_COLORS[c.kind] || '#ccc'
     g.globalAlpha = on ? (hot || sel || live ? 1 : 0.85) : 0.14
@@ -158,7 +160,7 @@ export function createCameraMap(o) {
       const q = proj(P.map((v, i) => v + f[i] * 22))
       if (q) { g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.strokeStyle = col; g.lineWidth = 2; g.stroke() }
     }
-    const rad = (hot ? 6.5 : 5) - c.size * 0.6
+    const rad = (hot ? 6.5 : 5) - c.size * 0.6 - (c.xcu ? 1.2 : 0)
     g.beginPath(); g.arc(p[0], p[1], rad, 0, 7); g.fillStyle = col; g.fill()
     if (sel || live) { g.beginPath(); g.arc(p[0], p[1], rad + 3.5, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = sel ? 2 : 1; g.setLineDash(sel ? [] : [2, 2]); g.stroke(); g.setLineDash([]) }
     g.globalAlpha = 1
@@ -205,7 +207,7 @@ export function createCameraMap(o) {
     if (k !== hover) { hover = k; o.onHover?.(k); draw() }
     if (!k) { tip.style.display = 'none'; return }
     const e = o.entries.find(c => c.k === k)
-    tip.innerHTML = `<b>${e.label}</b><span>${SIZE_NAMES[e.size]} · ${KIND_NAMES[e.kind]}</span>`
+    tip.innerHTML = `<b>${e.label}</b><span>${BAND_NAMES[band(e)]} · ${KIND_NAMES[e.kind]}</span>`
     tip.style.display = 'block'
     const tw = tip.offsetWidth
     tip.style.left = Math.max(4, Math.min(W - tw - 4, x - tw / 2)) + 'px'

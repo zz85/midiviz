@@ -108,6 +108,24 @@ export const SPOTS = {
   // the right and the back wall behind (a recital photographed from the
   // balcony): only as the opening shot (opts.opening = 'wide'), or as a view
   stage: { label: 'The whole stage, from the hall', only: 'opening', subj: 'figure', aim: [-150, 2, -80], az: 96, el: 14, dist: 820, fov: 42, size: 2, moves: ['dollyIn', 'still'] },
+  // Extreme close-ups of one hand (xcu), after the Mechanical Pianist's detail
+  // shots (../mechanical-pianist, src/presentation/ShotDirector.ts), turned
+  // from its metres and focal lengths (36 mm film, 16:9) into spots on her
+  // left or right hand: subj 'left' / 'right' is that hand's wrist, and `aim`
+  // moves the frame onto its fingers. Each is a pair, the hand on its own
+  // side of the keyboard. Rare in the edit (fav), as a detail shot should be
+  // macro: a 75 mm lens 40 cm off the fingers, a little above the keys
+  macroR: { label: 'Macro on the fingers, right hand', xcu: true, fav: 0.15, rest: 40, subj: 'right', aim: [0, -1.5, -8], az: 50, el: 7, dist: 40, fov: 15.5, size: 0, moves: ['still', 'orbit', 'dollyIn'], orbitMax: 8 },
+  macroL: { label: 'Macro on the fingers, left hand', xcu: true, fav: 0.15, rest: 40, subj: 'left', aim: [0, -1.5, -8], az: -50, el: 7, dist: 40, fov: 15.5, size: 0, moves: ['still', 'orbit', 'dollyIn'], orbitMax: 8 },
+  // the back of the hand: from above and behind the knuckles, 62 mm, the tendons and the fingers working under them
+  dorsalR: { label: 'The back of the right hand', xcu: true, fav: 0.15, rest: 40, subj: 'right', aim: [0, 1, -7], az: 39, el: 40, dist: 29, fov: 18.6, size: 0, moves: ['still', 'orbit', 'dollyIn'], orbitMax: 8 },
+  dorsalL: { label: 'The back of the left hand', xcu: true, fav: 0.15, rest: 40, subj: 'left', aim: [0, 1, -7], az: -39, el: 40, dist: 29, fov: 18.6, size: 0, moves: ['still', 'orbit', 'dollyIn'], orbitMax: 8 },
+  // along the keys at key height, 55 mm, the hand coming toward the lens over the keys
+  sliderR: { label: 'Along the keys to the right hand', xcu: true, fav: 0.15, rest: 40, subj: 'right', aim: [-3, -0.5, -8], az: 56, el: 4, dist: 39, fov: 20.9, size: 0, moves: ['still', 'dollyIn', 'zoomIn'], orbitMax: 6 },
+  sliderL: { label: 'Along the keys to the left hand', xcu: true, fav: 0.15, rest: 40, subj: 'left', aim: [3, -0.5, -8], az: -56, el: 4, dist: 39, fov: 20.9, size: 0, moves: ['still', 'dollyIn', 'zoomIn'], orbitMax: 6 },
+  // from the fallboard (the robot's music desk): over the back of the keys, looking down and back at the fingers, 50 mm
+  fallboardR: { label: 'From the fallboard, right hand', xcu: true, fav: 0.15, rest: 40, subj: 'right', aim: [0, -6, -15], az: -150, el: 64, dist: 32, fov: 22.9, size: 0, moves: ['still', 'dollyOut'], orbitMax: 6 },
+  fallboardL: { label: 'From the fallboard, left hand', xcu: true, fav: 0.15, rest: 40, subj: 'left', aim: [0, -6, -15], az: 150, el: 64, dist: 32, fov: 22.9, size: 0, moves: ['still', 'dollyOut'], orbitMax: 6 },
   keysUp: { label: 'Keyboard up the frame', only: 'portrait', subj: 'hands', az: -90, el: 84, dist: 118, fov: 44, size: 0, moves: ['still', 'orbit', 'dollyIn'], orbitMax: 6 },
 }
 
@@ -159,7 +177,7 @@ export function spotFor(name, portrait) {
 }
 /** spots usable in a frame: portrait ones by rating, landscape all but the portrait-only */
 export const spotsFor = portrait => Object.keys(SPOTS).filter(n => SPOTS[n].only !== 'opening' && (portrait ? (PORTRAIT[n]?.p ?? 0) > 0 : SPOTS[n].only !== 'portrait'))
-const SUBJ_KIND = { hands: 'hands', feet: 'hands', head: 'pianist', figure: 'pianist', piano: 'piano', hammers: 'piano', pedals: 'piano' }
+const SUBJ_KIND = { hands: 'hands', left: 'hands', right: 'hands', feet: 'hands', head: 'pianist', figure: 'pianist', piano: 'piano', hammers: 'piano', pedals: 'piano' }
 // the menu's categories: by shot size, then what is in the frame
 export const SIZES = ['Close', 'Medium', 'Far']
 export const KINDS = { hands: 'Hands & keys', pianist: 'The pianist', piano: 'The piano' }
@@ -229,7 +247,7 @@ function inCase(x, z) {
   }
   return c
 }
-const SUBJ_AT = { hands: [0, 76, 0], head: [0, 122, 32], figure: [0, 98.4, 18.4], piano: [0, 90, -70], feet: [0, 12, 18], hammers: [0, 85, -36.5], pedals: [0, 7, -2] }
+const SUBJ_AT = { hands: [0, 76, 0], left: [-18, 76, 0], right: [18, 76, 0], head: [0, 122, 32], figure: [0, 98.4, 18.4], piano: [0, 90, -70], feet: [0, 12, 18], hammers: [0, 85, -36.5], pedals: [0, 7, -2] }
 const _sv = { P: {}, c: new THREE.Vector3(), t: new THREE.Vector3(), f: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3(), d: new THREE.Vector3() }
 function insideFraction(s, P, hx, aspect, N = 36) {
   const { c, t, f, r, u, d } = _sv
@@ -865,6 +883,8 @@ export function createDirector(opts = {}) {
       const H = sh.lockHands ?? anchor.hands
       if (s.subj === 'head') return target.copy(sh.lock)
       if (s.subj === 'hands') return target.copy(H)
+      if (s.subj === 'left') return target.copy(sh.lockLeft ?? anchor.left)
+      if (s.subj === 'right') return target.copy(sh.lockRight ?? anchor.right)
       if (s.subj === 'figure') return target.lerpVectors(H, sh.lock, 0.55).add(tb.set(0, -6, 4))
       if (s.subj === 'piano') return target.set(H.x * 0.3, 90, -70)
       if (s.subj === 'hammers') return target.set(H.x, 85, -36.5)
@@ -956,7 +976,7 @@ export function createDirector(opts = {}) {
       const u = sh.glide ? clamp((t - sh.t0) / sh.glide, 0, 1) : 1
       const cur = u < 0.5 && idx > 0 ? shots[idx - 1] : sh
       const subj = spot(cur.name).subj
-      out.focus = composed ? 'physical' : subj === 'hands' || subj === 'feet' ? 'hands' : subj === 'hammers' || subj === 'pedals' ? 'target' : 'head'
+      out.focus = composed ? 'physical' : subj === 'hands' || subj === 'left' || subj === 'right' || subj === 'feet' ? 'hands' : subj === 'hammers' || subj === 'pedals' ? 'target' : 'head'
       out.wide = spot(cur.name).size === 2
       out.shot = cur
       // the opening fades in from black over its first o.fadeIn seconds

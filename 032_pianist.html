@@ -1130,7 +1130,7 @@
     // placed from the spot's angle around its subject where it rests
     let applyFrameViews = () => {}, shortFrame = false, stacked = false, director2 = null, dirSource = null   // (shortFrame: the 9:16 camera plan of a Short, preview or export)
     {
-      const REST = { hands: [0, 79, 10], head: [0, 124, 27], figure: [0, 101, 21], piano: [0, 90, -70], feet: [0, 12, 18], hammers: [0, 85, -36.5], pedals: [0, 7, -2] }
+      const REST = { hands: [0, 79, 10], left: [-18, 79, 10], right: [18, 79, 10], head: [0, 124, 27], figure: [0, 101, 21], piano: [0, 90, -70], feet: [0, 12, 18], hammers: [0, 85, -36.5], pedals: [0, 7, -2] }
       const spotView = sp => {
         const t = REST[sp.subj].map((v, i) => v + (sp.aim?.[i] ?? 0)), az = sp.az * Math.PI / 180, el = sp.el * Math.PI / 180
         return { pos: [t[0] + Math.sin(az) * Math.cos(el) * sp.dist, t[1] + Math.sin(el) * sp.dist, t[2] + Math.cos(az) * Math.cos(el) * sp.dist], target: [...t], fov: sp.fov, orbitMax: sp.orbitMax, minDist: sp.minDist }
@@ -1149,9 +1149,10 @@
       entries.push({ k: 'player', label: "Player's view", size: 0, kind: 'hands' })
       entries.push({ k: 'lakeWide', label: 'Across the water (lake)', size: 2, kind: 'piano' }, { k: 'lakeProfile', label: 'Lost profile (lake)', size: 1, kind: 'pianist' })
       const ORDER = ['piano', 'pianist', 'hands']
-      for (const size of [2, 1, 0]) {
-        list.insertAdjacentHTML('beforeend', `<div class="sect">${SIZES[size]}<small>${['the hands, the face, the mechanism', 'her and the keyboard', 'the stage and the piano'][size]}</small></div>`)
-        for (const e of entries.filter(e => e.size === size).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))) {
+      // (the extreme close-ups, SPOTS' xcu, after the close ones)
+      for (const size of [2, 1, 0, 'x']) {
+        list.insertAdjacentHTML('beforeend', size === 'x' ? '<div class="sect">Extreme close<small>one hand, its fingers</small></div>' : `<div class="sect">${SIZES[size]}<small>${['the hands, the face, the mechanism', 'her and the keyboard', 'the stage and the piano'][size]}</small></div>`)
+        for (const e of entries.filter(e => size === 'x' ? SPOTS[e.k]?.xcu : e.size === size && !SPOTS[e.k]?.xcu).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))) {
           const it = document.createElement('div')
           it.className = 'item'; it.dataset.view = e.k
           it.append(e.label, Object.assign(document.createElement('span'), { className: 'kind', textContent: { feet: 'feet', pedals: 'feet', hammers: 'inside' }[SPOTS[e.k]?.subj] || KIND_TAG[e.kind] }), Object.assign(document.createElement('span'), { className: 'dot' }))
@@ -1301,7 +1302,7 @@
     // pointer moves on, and the view before comes back
     {
       const items = [...document.querySelectorAll('#viewList .item[data-view]')]
-      const entries = items.map(it => { const k = it.dataset.view; return { k, label: it.firstChild.textContent, size: SPOTS[k]?.size ?? { player: 0, lakeWide: 2, lakeProfile: 1 }[k] ?? 1, kind: SPOTS[k] ? spotKind(k) : { player: 'hands', lakeWide: 'piano', lakeProfile: 'pianist' }[k] || 'pianist' } })
+      const entries = items.map(it => { const k = it.dataset.view; return { k, label: it.firstChild.textContent, xcu: !!SPOTS[k]?.xcu, size: SPOTS[k]?.size ?? { player: 0, lakeWide: 2, lakeProfile: 1 }[k] ?? 1, kind: SPOTS[k] ? spotKind(k) : { player: 'hands', lakeWide: 'piano', lakeProfile: 'pianist' }[k] || 'pianist' } })
       let before = null   // the view (and dragged camera) under a hover preview
       const restore = () => {
         if (!before) return
@@ -2035,7 +2036,7 @@
       if (userCam && view !== 'orbit' && (view === 'auto' || $('camMove').value !== 'still') && performance.now() - camTouched > 8000) userCam = false
       let focusOn = viewFocusHands(view) ? handsC : head, wide = viewWide(view), snapFocus = false
       if (cut) { camera.position.copy(camGoal.pos); controls.target.copy(camGoal.target); camera.fov = camGoal.fov; camera.updateProjectionMatrix(); cut = false; userCam = false; snapFocus = true }
-      const live = { hands: handsC, head }
+      const live = { hands: handsC, head, left: hd.L.visible ? hd.L.joints.W : null, right: hd.R.visible ? hd.R.joints.W : null }
       if (view === 'player') playerView(handsC, dt)
       setPov(view === 'player' && !userCam)
       if (povOn && hair?.object.visible) hair.object.visible = false
@@ -2637,7 +2638,7 @@
         setPov(view === 'player')
         if (view === 'auto') {
           // the director's frame at T (a ?move= on a fixed view is shown at its far end)
-          const c = director.update(T, 1 / 60, { hands: handsAt, head: rig.pos('head') })
+          const c = director.update(T, 1 / 60, { hands: handsAt, head: rig.pos('head'), left: rig.hands.L.joints.W, right: rig.hands.R.joints.W })
           camera.position.copy(c.pos); controls.target.copy(c.target); camera.fov = c.fov; camera.updateProjectionMatrix(); camera.lookAt(c.target)
           focusOn = c.focus === 'hands' ? handsAt : c.focus === 'target' ? c.target : rig.pos('head'); wide = c.wide
           window.__shotInfo = { ...c.shot, label: SPOTS[c.shot.name].label }
@@ -2662,7 +2663,7 @@
         }
         bokeh.enabled = !params.has('nodof')
         renderer.toneMappingExposure = +$('exposure').value
-        if (stacked) { drawStacked(T, 1 / 60, { hands: handsAt, head: rig.pos('head') }); window.__shotInfo2 = director2.update(T, 0, { hands: handsAt, head: rig.pos('head') }).shot }
+        if (stacked) { drawStacked(T, 1 / 60, { hands: handsAt, head: rig.pos('head'), left: rig.hands.L.joints.W, right: rig.hands.R.joints.W }); window.__shotInfo2 = director2.update(T, 0, { hands: handsAt, head: rig.pos('head'), left: rig.hands.L.joints.W, right: rig.hands.R.joints.W }).shot }
         else {
           // the lake: the rings of the last 12 s already spreading
           stageSets.shot(T, song ? sounding().notes : [])
