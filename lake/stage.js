@@ -33,15 +33,32 @@ export const LAKE_TIMES = [[5, 'Sun up (+10°)'], [6, 'Low sun (+6°)'], [7, 'Go
 const SUN = [-1, -1.6, -2.5, -4.5, null, 10, 6, 3, 1]
 // what the piano stands on: the water itself (Afterglow's), or a platform over it, its top
 // the page's floor, `h` cm above the water (as the hall of water's deck, waterhall/)
+// her own light on the lake, for the studio (stages/sets.js): each key's default, range and step
+export const LIGHTING = {
+  ambient: { label: 'Ambient', default: 0.3, min: 0, max: 4, step: 0.05, url: 'lamb', title: 'A soft light from all over the sky onto her, the piano and the bench (the water and the sky are as they were)' },
+  stage: { label: 'Stage key', default: 0.9, min: 0, max: 8, step: 0.05, url: 'lstage', title: 'A warm spot from in front of her and above, as a stage light over the water would be' },
+  stageColor: { label: 'Stage key colour', default: '#ffd2a0', url: 'lstagec', type: 'color' },
+  stageAz: { label: 'Stage key bearing', default: 35, min: -90, max: 90, step: 1, url: 'lstageaz', title: 'Where the stage key stands around her, in degrees from straight in front (positive: to her right)' },
+  stageEl: { label: 'Stage key height', default: 40, min: 5, max: 85, step: 1, url: 'lstageel', title: 'How high the stage key stands, in degrees above her' },
+  rim: { label: 'Rim light', default: 0.25, min: 0, max: 8, step: 0.05, url: 'lrim', title: 'A cool spot from behind her that draws her outline against the dark water' },
+  rimColor: { label: 'Rim colour', default: '#a8c4ff', url: 'lrimc', type: 'color' },
+  keyGain: { label: 'Glow key', default: 4, min: 0, max: 16, step: 0.1, url: 'keyGain', title: 'The light of the horizon glow on her (Afterglow\'s kicker)' },
+  fillGain: { label: 'Sky fill', default: 1, min: 0, max: 6, step: 0.05, url: 'fillGain', title: 'The cool light of the open sky on the side away from the glow' },
+  envGain: { label: 'Sky reflections', default: 1.6, min: 0, max: 5, step: 0.05, url: 'envGain', title: 'How strongly her, the lacquer and the plate reflect the lake\'s sky' },
+  exposure: { label: 'Lake exposure', default: 1, min: 0.3, max: 3, step: 0.01, url: 'lexp', title: 'The lake\'s exposure, on top of the page\'s' },
+}
+const LIGHTING_DEFAULTS = Object.fromEntries(['ambient', 'stage', 'stageColor', 'stageAz', 'stageEl', 'rim', 'rimColor'].map(k => [k, LIGHTING[k].default]))
 export const LAKE_PLATFORMS = [['water', 'In the water'], ['deck', 'A wooden deck'], ['stone', 'A stone plinth']]
 const PLATFORM_H = { water: -3, deck: 32, stone: 48 }
 const lum = v => 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z
 
 export function createLakeStage({ renderer, scene, camera, stageParts = () => [], foreground = () => [], hair = () => null,
-  center = [0, 0], pianoFrame = null, emitters: extraFeet = [], yaw = 120,
+  center = [0, 0], pianoFrame = null, emitters: extraFeet = [], yaw = 120, stage: stageAt = {},
   piano = {}, progress = () => 0, onStatus = () => {} }) {
   let world = null, on = false, building = null
-  const opts = { sun: null, platform: 'water', time: 0, keyGain: 4, fillGain: 1, envGain: 1.6, envEvery: 0.25, exposure: 1 }
+  const opts = { sun: null, platform: 'water', time: 0, keyGain: 4, fillGain: 1, envGain: 1.6, envEvery: 0.25, exposure: 1,
+    // her own light, beside the sky's (LIGHTING, setLighting): an ambient, a stage key from in front and a rim from behind
+    ...LIGHTING_DEFAULTS }
   const saved = {}, hidden = new Map()
   // the page's piano: legs and lyre in its centimetres (concertstage/concert-grand.js)
   const LEGS = piano.legs ?? [[-66.5, -12], [66.5, -12], [-36, -185]], LYRE = piano.lyre ?? [0, -11]
@@ -75,6 +92,30 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
   // the fill: the open sky behind the camera side, cool, no shadows (the dusk sky lights the side away from the glow)
   const fill = new THREE.DirectionalLight(0xffffff, 0); fill.name = 'lake fill'
   fill.target.position.copy(keyAt); rig.add(fill.target); lake.add(fill)
+  // ── her own light, as a stage would set it over the water (the sky's alone leaves her dark at
+  // dusk): an ambient from above (a hemisphere, the sky's violet over the water's dark), a warm
+  // key spot from in front and above, and a cool rim spot from behind, both aimed at her. The two
+  // spots stand in the page's frame (they are the bridge's, in cm): `stage.target` is her chest,
+  // `stage.front` the bearing she faces (degrees, 0 toward +z); the key's bearing is
+  // opts.stageAz from it. They follow the platform with the bridge.
+  const S_AT = new THREE.Vector3(...(stageAt.target ?? [0, 110, 30])), FRONT = stageAt.front ?? 180
+  const amb = new THREE.HemisphereLight(0x8a78c0, 0x14121c, 0); amb.name = 'lake ambient'; lake.add(amb)
+  const stageKey = new THREE.SpotLight(0xffffff, 0, 0, 0.42, 0.6, 0); stageKey.name = 'lake stage key'
+  stageKey.castShadow = true; stageKey.shadow.mapSize.set(1024, 1024)
+  stageKey.shadow.camera.near = 1.5; stageKey.shadow.camera.far = 14; stageKey.shadow.bias = -0.0006; stageKey.shadow.normalBias = 0.02; stageKey.shadow.radius = 3
+  const rim = new THREE.SpotLight(0xffffff, 0, 0, 0.45, 0.7, 0); rim.name = 'lake rim'
+  for (const l of [stageKey, rim]) { bridge.add(l, l.target); l.target.position.copy(S_AT) }
+  function stageLights() {
+    const D = Math.PI / 180, put = (l, az, el, dist) => l.position.set(S_AT.x + Math.sin(az * D) * Math.cos(el * D) * dist, S_AT.y + Math.sin(el * D) * dist, S_AT.z + Math.cos(az * D) * Math.cos(el * D) * dist)
+    put(stageKey, FRONT + opts.stageAz, opts.stageEl, 600)
+    put(rim, FRONT + 180 + opts.stageAz * 0.3, 65, 600)   // (high: an edge on her hair and shoulders, not a light on her back from a camera behind her)
+    stageKey.color.set(opts.stageColor); stageKey.intensity = opts.stage
+    rim.color.set(opts.rimColor); rim.intensity = opts.rim
+    amb.intensity = opts.ambient
+    for (const l of [stageKey, rim]) l.visible = l.intensity > 0
+    amb.visible = amb.intensity > 0
+  }
+  stageLights()
   function lights(sunTrue = -1) {
     const g = world.glowLight
     rig.updateMatrixWorld(true)
@@ -99,6 +140,7 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     if (h?.uniforms?.uAmbient) {
       if (!h.uniforms.uAmbient.userData) h.uniforms.uAmbient.userData = { stage: h.uniforms.uAmbient.value.clone() }
       h.uniforms.uAmbient.value.copy(key.color).multiplyScalar(li * 0.6)
+        .add(amb.color.clone().multiplyScalar(opts.ambient * 0.3)).add(stageKey.color.clone().multiplyScalar(opts.stage * 0.08))
     }
   }
 
@@ -336,6 +378,9 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     setSun(deg) { opts.sun = deg == null || deg === '' ? null : +deg },
     setPlatform,
     setKey(g) { opts.keyGain = +g },
+    /** Her light (LIGHTING's keys: ambient, stage, stageColor, stageAz, stageEl, rim, rimColor; and
+     * the sky's: keyGain, fillGain, envGain, exposure): any of them, at once. */
+    setLighting(o) { for (const [k, v] of Object.entries(o)) if (k in opts && v != null && v !== '') opts[k] = typeof opts[k] === 'number' ? +v : v; stageLights(); lastEnv = -1e9 },
     noteOn, pedal,
     update(dt) { if (on) clock += dt },
     draw,

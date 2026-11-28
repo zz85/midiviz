@@ -25,8 +25,10 @@
 // controls (`fromUrl`), and how it builds its stage.
 import { createParkStage } from '../park/stage.js'
 import { parkSettings, wirePark } from '../park/controls.js'
-import { createLakeStage, LAKE_TIMES, LAKE_PLATFORMS } from '../lake/stage.js'
+import { createLakeStage, LAKE_TIMES, LAKE_PLATFORMS, LIGHTING } from '../lake/stage.js'
 
+// the store's key of a lighting setting: lakeAmbient, lakeStage, lakeKeyGain, ...
+const lightKey = k => 'lake' + k[0].toUpperCase() + k.slice(1)
 const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 // the markup of a section's items, as the pages' menus write a field: a select, or a checkbox
 function markup(section) {
@@ -63,13 +65,19 @@ export const SETS = [
         title: 'Where the sun stands: above the horizon (the sky stays golden, the sun and its light on her climb), or below it as in Afterglow, from just after sunset to the blue hour, or set along the song from start to end' },
       { key: 'lakeStand', el: 'lakeStand', type: 'select', default: 'water', url: 'lstand', label: 'Piano on', options: LAKE_PLATFORMS,
         title: 'What the piano stands on: the water itself, as in Afterglow, or a wooden deck or a stone plinth over it, as the hall of water\'s deck; the rings then start from its edges' },
+      // her light (lake/stage.js LIGHTING): the studio's alone, no control in the menus
+      ...Object.entries(LIGHTING).map(([k, L]) => ({ key: lightKey(k), el: null, type: L.type ?? 'range', default: L.default, url: L.url, studio: true,
+        label: L.label, title: L.title, ...(L.type ? {} : { min: L.min, max: L.max, step: L.step }) })),
     ] },
-    wire(s, settings) { settings.subscribe('lakeTod', v => s.setTime(v)); settings.subscribe('lakeStand', v => s.setPlatform(v)) },
+    wire(s, settings) {
+      settings.subscribe('lakeTod', v => s.setTime(v)); settings.subscribe('lakeStand', v => s.setPlatform(v))
+      for (const k of Object.keys(LIGHTING)) settings.subscribe(lightKey(k), v => s.setLighting({ [k]: v }))
+    },
     fromUrl(s, settings, params) {
       s.setTime(settings.get('lakeTod'))
       s.setPlatform(settings.get('lakeStand'))
       if (params.has('lsun') && Number.isFinite(+params.get('lsun'))) s.setSun(+params.get('lsun'))
-      for (const k of ['keyGain', 'fillGain', 'envGain', 'exposure']) if (params.has(k)) s.opts[k] = +params.get(k)
+      s.setLighting(Object.fromEntries(Object.keys(LIGHTING).map(k => [k, settings.get(lightKey(k))])))
     },
     // a still: the rings of the last 12 s already spreading
     shot(s, T, notes) { for (const n of notes) if (n.time <= T && n.time > T - 12) s.noteOn(n.midi, n.velocity ?? 0.7, T - n.time) },
