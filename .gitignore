@@ -1,3 +1,4 @@
 violinist/assets/models/candidates/*.vrm
 # the CCARH kern encodings bach_ornaments.mjs reads: no licence stated, fetched from GitHub
 midis/tools/mutopia/kern/
+physical-piano/renders/

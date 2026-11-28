@@ -85,6 +85,20 @@ async function pickAudioCodec() {
  */
 class OfflineSynth {
 	static async create({ vendorPath, soundfonts, convertSF3, schedule, programs, volume }) {
+		// 'physical-piano' in place of a soundfont: the modal-string piano model
+		// (physical-piano/model.js), whose render() has OxiSynthRaw's shape
+		if (soundfonts.length === 1 && soundfonts[0] === 'physical-piano') {
+			const { PianoModel } = await import(new URL('../physical-piano/model.js', import.meta.url))
+			const model = new PianoModel(SAMPLE_RATE)
+			const synth = {
+				note_on: (ch, k, v) => model.noteOn(ch, k, v), note_off: (ch, k) => model.noteOff(ch, k),
+				control_change: (ch, cc, v) => model.controlChange(ch, cc, v), program_change: () => {},
+				all_sound_off: ch => model.allSoundOff(ch), render: n => model.render(n), free: () => {},
+			}
+			const vol = Math.round(volume * 110)
+			for (let ch = 0; ch < 16; ch++) synth.control_change(ch, 7, vol)
+			return new OfflineSynth(synth, schedule)
+		}
 		const mod = await import(`${vendorPath}/oxisynth/oxisynth.js`)
 		await mod.default()
 		const synth = new mod.OxiSynthRaw(SAMPLE_RATE)

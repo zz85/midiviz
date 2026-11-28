@@ -15,6 +15,7 @@ Browser experiments with MIDI, piano and violin rendering, synthesis and audio a
 
 ## Pianist and piano
 
+- [#056 Physical Piano](056_physical_piano.html) - a piano as physics and no samples: felt hammers on stiff strings, a modal soundboard, three pedals with half pedal, sympathetic resonance, in one AudioWorklet, its soundboard measured from the Full Grand samples; a sound for the pianist (Sound -> Physical model) and a synth in #022 ([notes](physical-piano/README.md), [details](CHANGELOG.md#28-nov-2026))
 - [#054 Afterglow Lake](054_afterglow_lake.html) - #045's pianist on the lake of Afterglow at dusk: its sky, mountains and water, which mirrors her and rings from the piano's legs with each note; also a stage set in [#032](032_pianist.html?stage=lake), [#045](045_pathtracer.html?scene=lake) and [#038, the duo](038_duo.html?stage=lake) ([notes](lake/README.md), [details](CHANGELOG.md#25-nov-2026))
 - [Afterglow's concert grand](032_pianist.html?piano=afterglow) - Afterglow's procedural 2.74 m concert grand (MIT) as a third instrument for the pianist on #032 and #045, beside the concert grand and the upright: Instrument -> Afterglow concert grand ([details](CHANGELOG.md#27-nov-2026))
 - [#052 Grand Action](052_grand_action.html) - the concert grand's double-escapement action, key to hammer and damper, timed to the note; slow motion, x-ray and a trace of one key ([details](CHANGELOG.md#13-nov-2026))
@@ -52,7 +53,7 @@ Browser experiments with MIDI, piano and violin rendering, synthesis and audio a
 
 - [#024 Minimal UI](024_minimal_ui.html) - the MidiViz player with a minimal interface
 - [#023 Background Playback](023_synthesia_background.html) - AudioWorklet MIDI clock, keeps playing in background tabs ([details](CHANGELOG.md#5-jan-2026))
-- [#022 Multi-Synth](022_synthesia_multi_synth.html) - switch between OxiSynth, SpessaSynth and FluidWeb while playing ([details](CHANGELOG.md#3-jan-2026))
+- [#022 Multi-Synth](022_synthesia_multi_synth.html) - switch between OxiSynth, SpessaSynth, FluidWeb and the physical piano while playing ([details](CHANGELOG.md#3-jan-2026))
 - [#021 OxiSynth SF3](021_synthesia_oxisynth_sf3.html), [#020 SpessaSynth](020_synthesia_spessasynth.html), [#019 OxiSynth Worker](019_synthesia_oxisynth_worker.html), [#018 OxiSynth](018_synthesia_oxisynth.html) - WASM soundfont synths ([details](CHANGELOG.md#3-jan-2026))
 - [#017 FluidWeb](017_synthesia_fluidweb.html) - RustySynth WASM with SF2 soundfonts ([details](CHANGELOG.md#2-jan-2025))
 - [#016 Three.js](016_synthesia_threejs.html), [#015 WebGL](015_synthesia_webgl.html), [#014 Synthesia](014_synthesia.html) - falling notes over an 88-key piano ([details](CHANGELOG.md#27-dec-2024))

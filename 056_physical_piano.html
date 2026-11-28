@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171719">
+  <title>Experiment #056 - Physical Piano</title>
+  <!--
+    Experiment #056 - a piano as physics, no samples: felt hammers on stiff
+    strings, a modal soundboard, dampers, three pedals and sympathetic
+    resonance, all in one AudioWorklet. See physical-piano/README.md.
+  -->
+  <style>
+    :root { color-scheme: dark; --bg: #171719; --panel: #202024; --panel2: #28282e; --ink: #ece8e0; --muted: #aaa5a0; --line: #3d3b42; --gold: #e4b665; --blue: #73c6e8; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { padding: 24px; }
+    main { width: min(1120px, 100%); margin: 0 auto; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+    h1 { margin: 0; font: 400 clamp(22px, 3vw, 34px)/1.1 Georgia, serif; color: #f6e8cb; }
+    header a { color: var(--muted); text-decoration: none; font-size: 12px; }
+    .intro { max-width: 760px; margin: 6px 0 0; color: var(--muted); }
+    .toolbar, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 12px; margin-bottom: 12px; }
+    button, select, input { font: inherit; }
+    button { border: 1px solid #6d5734; border-radius: 8px; background: var(--gold); color: #20170b; padding: 8px 14px; font-weight: 650; cursor: pointer; }
+    button.pedal { background: var(--panel2); color: var(--ink); border-color: var(--line); }
+    button.pedal.down { background: var(--blue); color: #0b1a20; border-color: #4a8aa4; }
+    button:disabled { opacity: .55; cursor: default; }
+    select { min-height: 34px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); padding: 4px 8px; color: var(--ink); }
+    .toolbar label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+    #stats { margin-bottom: 12px; padding: 9px 12px; border-radius: 8px; background: #111114; color: #c9c5be; font: 12px ui-monospace, monospace; min-height: 34px; }
+    #keys { display: block; width: 100%; height: 150px; border-radius: 10px; background: #111; touch-action: none; cursor: pointer; }
+    .workspace { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 12px; margin-top: 12px; }
+    .card { padding: 14px; min-width: 0; }
+    .card h2 { margin: 0 0 10px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+    #params { display: grid; gap: 7px; }
+    #params label { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(130px, 1.4fr) 48px; gap: 10px; align-items: center; color: var(--muted); }
+    #params output { color: var(--muted); text-align: right; font: 12px ui-monospace, monospace; }
+    #params input { width: 100%; accent-color: var(--gold); }
+    input[type=range] { accent-color: var(--gold); }
+    .help { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+    kbd { border: 1px solid #55515a; border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: var(--ink); font: 11px ui-monospace, monospace; }
+    #scope { display: block; width: 100%; height: 160px; margin-top: 12px; border-radius: 10px; background: #111; }
+    @media (max-width: 780px) { body { padding: 14px; } .workspace { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>#056 · Physical Piano</h1>
+        <p class="intro">A piano as physics and no samples: felt hammers on stiff strings, a modal soundboard, dampers, three pedals and the strings' sympathy with each other, in one AudioWorklet. Velocity, half pedal and repedalling behave as on the instrument. The same model is a sound in <a href="032_pianist.html">#032</a> and a synth in <a href="022_synthesia_multi_synth.html">#022</a>.</p>
+      </div>
+      <a href="README.md">← all experiments</a>
+    </header>
+
+    <div class="toolbar">
+      <button id="start">Start audio</button>
+      <button id="sustain" class="pedal" title="Sustain pedal (hold Space; the slider gives half pedal)">Sustain</button>
+      <input id="sustainAmt" type="range" min="0" max="127" value="127" title="How far the sustain pedal goes down" style="width: 90px">
+      <button id="sostenuto" class="pedal" title="Sostenuto pedal (hold Shift): holds only the keys down when pressed">Sostenuto</button>
+      <button id="soft" class="pedal" title="Una corda (hold Alt): the hammers shift and strike softer">Soft</button>
+      <label>Velocity <input id="vel" type="range" min="1" max="127" value="80" style="width: 100px"><output id="velV">80</output></label>
+      <label>Song <select id="song"></select></label>
+      <button id="play" disabled>Play</button>
+      <label>MIDI in <select id="midi"><option value="">none</option></select></label>
+      <label title="Measured: the soundboard fitted to the Full Grand samples (tools/fit_body.mjs). Modal: the synthetic board of 100 resonances">Soundboard <select id="board"><option value="measured">Measured (Full Grand)</option><option value="modal">Modal</option></select></label>
+    </div>
+    <div id="stats">Press Start, then play the keys, the computer keyboard (<kbd>A</kbd>–<kbd>K</kbd> white, <kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd> black, <kbd>Z</kbd>/<kbd>X</kbd> octave) or a MIDI keyboard.</div>
+    <canvas id="keys" width="1760" height="300"></canvas>
+
+    <div class="workspace">
+      <div class="card">
+        <h2>Instrument</h2>
+        <div id="params"></div>
+        <p class="help">Hardness and brightness are the technician's voicing; resonance is how much every undamped string hears the bridge; decay scales the strings' aftersound. Each is live. The soundboard is measured from the Full Grand samples (the level of each partial of every key over the model's bridge force, left and right) or a synthetic modal board.</p>
+      </div>
+      <div class="card">
+        <h2>Output</h2>
+        <canvas id="scope" width="1200" height="320"></canvas>
+        <p class="help">Left: a C4 struck ff shows the hammer's ~1.9 ms contact as a smooth pulse, then the two-stage decay of three detuned unison strings. Hold Space and release a chord to hear the strings catch the pedal; press the pedal alone and play a bass note to hear the treble ring in sympathy.</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="tonejs-midi.js"></script>
+  <script type="module">
+    import { SoundFontEngine, MidiScheduler } from './soundfont-engine/src/index.js'
+    import { DEFAULTS } from './physical-piano/model.js'
+    import { midiToSchedule } from './notation3d/midi-score.js'
+
+    const $ = id => document.getElementById(id)
+    const engine = new SoundFontEngine({ backend: 'physical-piano' })
+    const backend = () => engine._backend
+    let started = false
+    const held = new Set()
+
+    // --- parameters ---
+    const PARAMS = [
+      ['hammerHardness', 'Hammer hardness', 0.3, 3, 0.01], ['brightness', 'Soundboard brightness', 0, 2.5, 0.01],
+      ['resonance', 'Sympathetic resonance', 0, 2, 0.01], ['decay', 'String decay', 0.3, 2.5, 0.01],
+      ['unisonSpread', 'Unison detuning', 0, 3, 0.01], ['stretch', 'Stretch tuning', 0, 2, 0.01],
+      ['dynamics', 'Dynamic range', 0, 1.2, 0.01], ['trebleLevel', 'Treble level', 0, 1, 0.01], ['softness', 'Felt softening at pp', 0, 1.5, 0.01], ['noise', 'Knock and damper noise', 0, 2, 0.01], ['outGain', 'Level', 0.1, 2, 0.01],
+    ]
+    const params = { ...DEFAULTS }
+    for (const [k, label, min, max, step] of PARAMS) {
+      const l = document.createElement('label')
+      l.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${params[k]}"><output>${params[k]}</output>`
+      const inp = l.querySelector('input'), out = l.querySelector('output')
+      inp.oninput = () => { params[k] = +inp.value; out.value = inp.value; backend()?.setParams({ [k]: params[k] }) }
+      $('params').appendChild(l)
+    }
+
+    // --- start ---
+    async function start() {
+      if (started) return
+      started = true
+      $('start').disabled = true; $('start').textContent = 'Running'
+      await engine.resume()
+      await engine.loadSoundFont('physical-piano')
+      backend().setParams(params)
+      scope()
+      setInterval(async () => { const s = await backend()?.stats(); if (s) $('stats').textContent = `${s.struck} struck keys, ${s.resonating} resonating, ${s.resonators} resonators, ${s.bursts} noise bursts · audio thread ${s.load < 0 ? '?' : (s.load * 100).toFixed(0) + '%'} busy` }, 500)
+      $('play').disabled = false
+    }
+    $('start').onclick = start
+
+    // --- pedals ---
+    const pedal = { sustain: 0, sostenuto: 0, soft: 0 }
+    function setPedal(name, down) {
+      const cc = { sustain: 64, sostenuto: 66, soft: 67 }[name]
+      const v = down ? (name === 'sustain' ? +$('sustainAmt').value : 127) : 0
+      pedal[name] = v
+      $(name).classList.toggle('down', down)
+      engine.controlChange(0, cc, v)
+    }
+    for (const name of ['sustain', 'sostenuto', 'soft']) {
+      $(name).onpointerdown = e => { e.preventDefault(); start(); setPedal(name, true) }
+      $(name).onpointerup = $(name).onpointerleave = () => { if (pedal[name]) setPedal(name, false) }
+    }
+    $('sustainAmt').oninput = () => { if (pedal.sustain) setPedal('sustain', true) }
+    $('vel').oninput = () => { $('velV').value = $('vel').value }
+    $('board').onchange = () => { params.soundboard = $('board').value; backend()?.setParams({ soundboard: params.soundboard }) }
+
+    // --- keyboard ---
+    const cv = $('keys'), g = cv.getContext('2d')
+    const FIRST = 21, LAST = 108
+    const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12)
+    const whites = []
+    for (let m = FIRST; m <= LAST; m++) if (!isBlack(m)) whites.push(m)
+    const ww = cv.width / whites.length
+    const keyRect = m => {
+      if (!isBlack(m)) { const i = whites.indexOf(m); return { x: i * ww, y: 0, w: ww, h: cv.height } }
+      const i = whites.indexOf(m - 1)
+      return { x: (i + 1) * ww - ww * 0.3, y: 0, w: ww * 0.6, h: cv.height * 0.62 }
+    }
+    function drawKeys() {
+      g.clearRect(0, 0, cv.width, cv.height)
+      for (const m of whites) { const r = keyRect(m); g.fillStyle = held.has(m) ? '#e4b665' : '#ece8e0'; g.fillRect(r.x + 1, 0, r.w - 2, r.h); if (m % 12 === 0) { g.fillStyle = '#777'; g.font = '18px system-ui'; g.fillText('C' + (m / 12 - 1), r.x + 4, r.h - 8) } }
+      for (let m = FIRST; m <= LAST; m++) if (isBlack(m)) { const r = keyRect(m); g.fillStyle = held.has(m) ? '#e4b665' : '#1a1a1e'; g.fillRect(r.x, 0, r.w, r.h) }
+    }
+    const keyAt = (x, y) => {
+      const px = x * cv.width / cv.clientWidth, py = y * cv.height / cv.clientHeight
+      for (let m = FIRST; m <= LAST; m++) if (isBlack(m)) { const r = keyRect(m); if (px >= r.x && px < r.x + r.w && py < r.h) return m }
+      for (const m of whites) { const r = keyRect(m); if (px >= r.x && px < r.x + r.w) return m }
+      return null
+    }
+    function noteOn(m, vel = +$('vel').value) { if (m == null || held.has(m)) return; start(); held.add(m); engine.noteOn(m, vel / 127, 0); drawKeys() }
+    function noteOff(m) { if (m == null || !held.has(m)) return; held.delete(m); engine.noteOff(m, 0); drawKeys() }
+    const pointers = new Map()
+    cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); const m = keyAt(e.clientX - r.left, e.clientY - r.top); const vel = Math.round(40 + 87 * Math.min(1, (e.clientY - r.top) / r.height)); pointers.set(e.pointerId, m); noteOn(m, vel) }
+    cv.onpointermove = e => { if (!pointers.has(e.pointerId)) return; const r = cv.getBoundingClientRect(); const m = keyAt(e.clientX - r.left, e.clientY - r.top); const was = pointers.get(e.pointerId); if (m !== was) { noteOff(was); pointers.set(e.pointerId, m); noteOn(m) } }
+    cv.onpointerup = cv.onpointercancel = e => { noteOff(pointers.get(e.pointerId)); pointers.delete(e.pointerId) }
+    drawKeys()
+
+    // computer keyboard
+    let octave = 60
+    const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16 }
+    const down = new Map()
+    addEventListener('keydown', e => {
+      if (e.repeat || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return
+      if (e.code === 'Space') { e.preventDefault(); start(); setPedal('sustain', true); return }
+      if (e.key === 'Shift') { start(); setPedal('sostenuto', true); return }
+      if (e.key === 'Alt') { e.preventDefault(); start(); setPedal('soft', true); return }
+      if (e.key === 'z') { octave = Math.max(24, octave - 12); return }
+      if (e.key === 'x') { octave = Math.min(96, octave + 12); return }
+      const k = KEYMAP[e.key]; if (k == null) return
+      const m = octave + k; down.set(e.key, m); noteOn(m)
+    })
+    addEventListener('keyup', e => {
+      if (e.code === 'Space') { setPedal('sustain', false); return }
+      if (e.key === 'Shift') { setPedal('sostenuto', false); return }
+      if (e.key === 'Alt') { setPedal('soft', false); return }
+      const m = down.get(e.key); if (m != null) { down.delete(e.key); noteOff(m) }
+    })
+
+    // --- Web MIDI ---
+    if (navigator.requestMIDIAccess) navigator.requestMIDIAccess().then(acc => {
+      const sel = $('midi')
+      const refresh = () => { sel.innerHTML = '<option value="">none</option>'; for (const i of acc.inputs.values()) sel.add(new Option(i.name, i.id)) }
+      refresh(); acc.onstatechange = refresh
+      let cur = null
+      sel.onchange = () => {
+        if (cur) cur.onmidimessage = null
+        cur = acc.inputs.get(sel.value) || null
+        if (!cur) return
+        start()
+        cur.onmidimessage = ({ data: [st, a, b] }) => {
+          const type = st & 0xf0, ch = st & 15
+          if (type === 0x90 && b > 0) { held.add(a); engine.noteOn(a, b / 127, ch); drawKeys() }
+          else if (type === 0x80 || (type === 0x90 && b === 0)) { held.delete(a); engine.noteOff(a, ch); drawKeys() }
+          else if (type === 0xb0) { engine.controlChange(ch, a, b); if (a === 64) $('sustain').classList.toggle('down', b >= 32); if (a === 66) $('sostenuto').classList.toggle('down', b >= 64); if (a === 67) $('soft').classList.toggle('down', b >= 64) }
+          else if (type === 0xe0) engine.pitchBend(ch, a | (b << 7))
+        }
+      }
+    }).catch(() => {})
+
+    // --- songs ---
+    const SONGS = [['midis/mond_3.mid', 'Beethoven - Moonlight, 3rd movement'], ['midis/deb_clai.mid', 'Debussy - Clair de lune'], ['midis/deb_arabesque_1.mid', 'Debussy - Arabesque 1'], ['midis/appass_1.mid', 'Beethoven - Appassionata I'], ['midis/alkan_op75_toccatina.mid', 'Alkan - Toccatina'], ['midis/amy_beach_op25_5_secrets.mid', 'Amy Beach - Secrets']]
+    for (const [v, l] of SONGS) $('song').add(new Option(l, v))
+    let scheduler = null
+    $('play').onclick = async () => {
+      await start()
+      if (scheduler?.playing) { scheduler.stop(); for (let c = 0; c < 16; c++) engine.controlChange(c, 64, 0); engine.allNotesOff(); $('play').textContent = 'Play'; return }
+      const buf = await (await fetch($('song').value)).arrayBuffer()
+      const s = midiToSchedule(new Midi(buf))
+      if (!scheduler) {
+        scheduler = new MidiScheduler({
+          noteOn: (m, v, c) => { held.add(m); engine.noteOn(m, v, c); drawKeys() },
+          noteOff: (m, c) => { held.delete(m); engine.noteOff(m, c); drawKeys() },
+          controlChange: (c, cc, v) => { engine.controlChange(c, cc, v); if (cc === 64) $('sustain').classList.toggle('down', v >= 32) },
+          audioContext: engine.audioContext, resume: () => engine.resume(),
+        }, { workletPath: 'soundfont-engine/src/scheduler-worklet.js' })
+        await scheduler.init()
+        scheduler.on('end', () => { $('play').textContent = 'Play'; held.clear(); drawKeys() })
+      }
+      scheduler.load(s); scheduler.seek(0); scheduler.play()
+      $('play').textContent = 'Stop'
+    }
+
+    // --- scope ---
+    function scope() {
+      const ctx = engine.audioContext, an = ctx.createAnalyser()
+      an.fftSize = 2048
+      backend().node.connect(an)
+      const sc = $('scope'), sg = sc.getContext('2d'), buf = new Float32Array(an.fftSize)
+      const draw = () => {
+        an.getFloatTimeDomainData(buf)
+        sg.fillStyle = '#111'; sg.fillRect(0, 0, sc.width, sc.height)
+        sg.strokeStyle = '#73c6e8'; sg.lineWidth = 2; sg.beginPath()
+        for (let i = 0; i < buf.length; i++) { const x = i / buf.length * sc.width, y = sc.height / 2 - buf[i] * sc.height / 2; i ? sg.lineTo(x, y) : sg.moveTo(x, y) }
+        sg.stroke()
+        requestAnimationFrame(draw)
+      }
+      draw()
+    }
+  </script>
+</body>
+</html>
