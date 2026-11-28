@@ -113,8 +113,8 @@ test('the partials are broadened into a floor between them, as the Full Grand\'s
     const pure = renderNote(key, 80, 1.2, 1.2, { resonanceBank: false, wander: 0 }).mono
     assert.ok(gap(pure, key, 0.8) > gap(x, key, 0.8) + 10, 'without the wander the floor is far lower')
   }
-  // the measured inharmonicity: the bass wound strings well under Fletcher's plain-wire rule
-  assert.ok(stringParams(36).B < 6e-5 && stringParams(36).B > 2e-5, `C2 B ${stringParams(36).B.toExponential(2)}`)
+  // the measured inharmonicity: the bass wound strings in the range of a grand's (Fletcher: 1-4e-4 at C2)
+  assert.ok(stringParams(36).B < 4e-4 && stringParams(36).B > 5e-5, `C2 B ${stringParams(36).B.toExponential(2)}`)
 })
 
 test('the damper stops a released note, the sustain pedal holds it, half pedal is in between', () => {

@@ -143,6 +143,16 @@ limiter above -10 dBFS keeps a stacked fortissimo under full scale (no sample of
 Arabesque reaches it). The hammer's knock and the
 damper's hiss are short filtered noise bursts.
 
+## The reference
+
+The soundboard, the inharmonicity, the level and tilt by key and the hammer's voicing are fitted
+to the Steinway B of pawchestra's soundfont (`../pawchestra/public/sf/0/0.*.sf3`: the VCSL
+recording, CC0, program 0, mono, two velocity layers, no pedal), decoded to
+`soundfonts/Steinway_B_VCSL.sf2` by `tools/sf3-to-sf2.mjs` (git-ignored; rebuild it before the fitting
+tools). The first fits used the Full Grand soundfont, a dull set whose partials sit 10-20 dB under
+the Steinway's and fall faster: the model voiced to it sounded muted, as if a practice pedal were
+down. Where the text below cites the Full Grand, it describes that history.
+
 ## Against the Motif soundfont
 
 `node physical-piano/tools/compare.mjs midis/deb_clai.mid 'soundfonts/Motif_ES6_Concert_Piano.sf2'`

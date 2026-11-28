@@ -1,11 +1,11 @@
 // How the sound moves in time, sample against model: each partial's decay rate over 0.1-1.0 s,
 // the spectral centroid at 20 ms, 200 ms, 600 ms, and the first 30 ms envelope.
-//   node physical-piano/tools/decay.mjs ['soundfonts/Full Grand Piano.sf2'] [velocity] ['{"noise":0}']
+//   node physical-piano/tools/decay.mjs ['soundfonts/Steinway_B_VCSL.sf2'] [velocity] ['{"noise":0}']
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { render, spectrum, partialFreq, peakNear, rms, dB, centroid, SR } from '../test/offline.mjs'
 import { stringParams } from '../model.js'
-const [sf = 'soundfonts/Full Grand Piano.sf2', velArg = '80', paramsJson = '{}'] = process.argv.slice(2)
+const [sf = 'soundfonts/Steinway_B_VCSL.sf2', velArg = '80', paramsJson = '{}'] = process.argv.slice(2)
 const vel = +velArg, params = JSON.parse(paramsJson)
 const mod = await import(pathToFileURL(process.cwd() + '/vendor/oxisynth/oxisynth.js'))
 await mod.default({ module_or_path: readFileSync('vendor/oxisynth/oxisynth_bg.wasm') })

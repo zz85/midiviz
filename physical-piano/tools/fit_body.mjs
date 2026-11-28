@@ -1,7 +1,7 @@
 // Fits the soundboard to a sampled piano, as strings/test/fit_body.js fitted the
 // violin bodies to the Iowa recordings:
 //
-//   node physical-piano/tools/fit_body.mjs ['soundfonts/Full Grand Piano.sf2'] [--quick]
+//   node physical-piano/tools/fit_body.mjs ['soundfonts/Steinway_B_VCSL.sf2'] [--quick]
 //
 // The soundfont plays every key through OxiSynth at velocities 56, 80 and 104;
 // the model plays the same notes, and its bridge force (before any soundboard,
@@ -32,7 +32,7 @@ import { spectrum, partialFreq, peakNear, rms, dB, SR } from '../test/offline.mj
 
 const here = dirname(fileURLToPath(import.meta.url))
 const args = process.argv.slice(2)
-const SF = args.find(a => !a.startsWith('--')) || 'soundfonts/Full Grand Piano.sf2'
+const SF = args.find(a => !a.startsWith('--')) || 'soundfonts/Steinway_B_VCSL.sf2'
 const QUICK = args.includes('--quick')
 const VELS = QUICK ? [80] : [56, 80, 104]
 const KEYS = []; for (let k = FIRST_KEY; k <= LAST_KEY; k += QUICK ? 2 : 1) KEYS.push(k)
@@ -338,10 +338,10 @@ for (let pass = 0; pass < 2; pass++) {
 }
 // the gain: a C4 at velocity 80 at the modal board's level, so the two boards play at one loudness
 // in the middle while the measured one keeps the sample's level by key
-// the gain: C4 at velocity 80 at the sample's own level (through OxiSynth at CC7 100), so a piece
-// through the model plays as loud as through the soundfont
+// the gain: C4 at velocity 80 at a fixed level, whatever the reference recording's own
 const modalLevel = levelWith('modal'), measuredLevel = levelWith('measured', table)
-table.gainDb = +(sampleLevel[60 - FIRST_KEY] - measuredLevel).toFixed(2)
+const TARGET_C4 = -22   // dB rms over the first 150 ms: a passage plays 2-3 dB over the Motif, a C4 peaks near -10 dBFS
+table.gainDb = +(TARGET_C4 - measuredLevel).toFixed(2)
 write()
 console.log(`  C4 at 80: sample ${sampleLevel[60 - FIRST_KEY].toFixed(1)} dB, modal board ${modalLevel.toFixed(1)}, measured ${measuredLevel.toFixed(1)} dB before the gain; gainDb ${table.gainDb}`)
 console.log(`wrote ${out} in ${((performance.now() - t0) / 1000).toFixed(1)} s`)

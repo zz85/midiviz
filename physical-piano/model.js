@@ -59,14 +59,14 @@ export const DEFAULTS = {
   decay: 1.0,            // multiplies every string's decay time
   trebleVoicing: 1.0,    // lifts the upper partials of the treble at the bridge (0 = the bare model)
   keyLevel: 1.0,         // how much of the per-key level evening (key-level.js) to apply
-  dynamics: 0.5,         // extra level range with velocity, as an exponent of vel/127 (0 = the hammer alone, ~24 dB; 0.5 = ~36 dB, between the Full Grand's compressed 30 and a grand's 45)
+  dynamics: 0.8,         // extra level range with velocity, as an exponent of vel/127 (0 = the hammer alone, ~24 dB; 0.8 = ~36 dB, between a sample set's compressed 30 and a grand's 45)
   damperStrength: 1.0,   // how fast the dampers stop a string
   noise: 1.0,            // hammer thump and key release noise
   maxVoices: 64,         // struck strings kept ringing at once
-  soundboard: 'measured', // 'measured': the board fitted to the Full Grand samples (body-table.js, tools/fit_body.mjs); 'modal': the synthetic modal board
+  soundboard: 'measured', // 'measured': the board fitted to the Steinway B samples (pawchestra's VCSL preset) (body-table.js, tools/fit_body.mjs); 'modal': the synthetic modal board
   body: null,            // a body table in place of body-table.js (the fitting tool's)
   ringUp: 1.0,           // the measured board's onset ring-up (0 = the bare FIR)
-  trebleLevel: 0.4,      // how much of the sample's fall in level above C5 is undone (0 = the Full Grand's own, 13-18 dB down by C7; 1 = flat)
+  trebleLevel: 0.0,      // how much of the reference's fall in level above C5 is undone (the Steinway B is level across the keys; the Full Grand fell 13-18 dB by C7)
   softness: 0.4,         // how much the felt softens for a light blow: the stiffness is scaled by (velocity/127)^softness (0 = the calibrated felt at every velocity)
   wander: 2.0,           // slow random wander of each string's pitch (+-0.5 cent) and level (+-1 dB): it broadens the partials into the floor the samples have between them (70-85 dB under the strongest; pure resonators 105-150, which rings metallic)
   inharmonicity: 1.0,    // multiplies the measured B of every key
@@ -106,7 +106,7 @@ export function stringParams(key, params = DEFAULTS) {
   const K = HAMMER_K[key - FIRST_KEY] * params.hammerHardness
   const unisons = key < 29 ? 1 : key < 41 ? 2 : 3
   // Aftersound decay time T60 of the fundamental (slow stage), s
-  const t60 = plLog(key, [[21, 14], [36, 10], [48, 7], [60, 4.5], [72, 3.0], [84, 1.8], [96, 1.0], [108, 0.45]]) * params.decay
+  const t60 = plLog(key, [[21, 14], [36, 10], [48, 7], [60, 4.5], [72, 4.0], [84, 1.8], [96, 1.0], [108, 0.45]]) * params.decay
   const sigma1 = 6.9078 / t60
   // Damped: the dampers stop the bass slowly (T60 ~0.5 s) and the middle fast (~0.25 s)
   const sigmaDamp = (14 + 26 * clamp01((key - 21) / 70)) * params.damperStrength
