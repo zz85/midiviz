@@ -73,6 +73,9 @@ const UNIFORMS_GLSL = /* glsl */`
 	uniform float uRvBand;     // seconds of noise in the edge
 	uniform int uRvKeepStaff;  // 1 = staff lines always shown
 	uniform float uRvFly;      // 0 = unplayed ink materialises, 1 = flies in from the right, 2 = swirls in along the curl field
+	uniform float uRvLeave;    // 0 = played ink blows away, 1 = flies out to the left, 2 = swirls out
+	uniform float uRvFrom;     // 1 = ink flies in from the camera
+	uniform vec3 uRvCam;       // camera position, score space
 	uniform int uRvEase;       // fly / swirl tween: 0 linear, 1 ease in, 2 ease out, 3 ease in-out, 4 overshoot
 	uniform float uRvGroup;    // 1 = a note flies with its stem, beam, flag, accidentals and dots, as one unit
 	uniform float uRvFlyDur;   // seconds a piece of ink is in flight
@@ -99,7 +102,11 @@ const FRAG_GLSL = /* glsl */`
 			if (d < 0.0) discard;
 			rvEdgeGlow = max(rvEdgeGlow, 1.0 - smoothstep(0.0, 0.09, d));
 		}
-		if ((uRvMode & 2) != 0) {
+		bool rvLeaving = uRvLeave > 0.5;
+		#if defined(RV_STAFF) || defined(RV_TEXT)
+			rvLeaving = false;
+		#endif
+		if ((uRvMode & 2) != 0 && !rvLeaving) {
 			float d = (uRvHold + n * uRvBand) - age;
 			if (d < 0.0) discard;
 			rvEdgeGlow = max(rvEdgeGlow, 1.0 - smoothstep(0.0, 0.09, d));
@@ -126,29 +133,51 @@ const FLY_VS = /* glsl */`
 	vec3 rvOff = vec3(0.0), rvPiv = vec3(0.0);
 	float rvScale = 1.0;
 	bool rvActive = false, rvDone = false;
+	// eased progress of a flight, 0 -> 1 (overshoot passes 1 and comes back)
+	float rvEaseP(float p) {
+		if (uRvEase == 0) return p;
+		if (uRvEase == 1) return p * p * p;                                                          // slow start, fast end
+		if (uRvEase == 3) return p < 0.5 ? 4.0 * p * p * p : 1.0 - pow(-2.0 * p + 2.0, 3.0) / 2.0;
+		if (uRvEase == 4) { float q = p - 1.0; return 1.0 + 2.70158 * q * q * q + 1.70158 * q * q; } // overshoot, settle
+		return 1.0 - (1.0 - p) * (1.0 - p);                                                          // fast start, slow end
+	}
 	void rvFlySetup() {
 		if (rvDone) return;
 		rvDone = true;
 		#if defined(RV_STAFF) || defined(RV_TEXT)
 			return;
 		#endif
-		if (uRvFly < 0.5 || (uRvMode & 1) == 0) return;
 		vec3 pv = uRvGroup > 0.5 ? aRvUnit : aRvPiv;
 		rvPiv = vec3(pv.xy, 0.0);
-		float u = (pv.z - uRvLead - uRvTime) / max(0.05, uRvFlyDur);
-		if (u <= 0.0) return;
+		float dur = max(0.05, uRvFlyDur);
+		// k = how far along its path (0 = on the page, 1 = the far end); arc = 0..1 along the flight
+		float k = 0.0, arc = 0.0, dir = 1.0;
+		bool swirl = false, cam = false, any = false;
+		if (uRvFly > 0.5 && (uRvMode & 1) != 0) {
+			float u = (pv.z - uRvLead - uRvTime) / dur; // time left of the flight in: 1 -> 0
+			if (u > 0.0) {
+				any = true;
+				if (u >= 1.0) { rvActive = true; rvScale = 0.0; return; } // not in flight yet: collapsed, draws nothing
+				k = 1.0 - rvEaseP(1.0 - u); arc = u;
+				rvScale = 1.0 - smoothstep(0.7, 1.0, u);
+				swirl = uRvFly > 1.5; cam = uRvFrom > 0.5;
+			}
+		}
+		if (!any && uRvLeave > 0.5 && (uRvMode & 2) != 0) {
+			float v = (uRvTime - pv.z - uRvHold) / dur; // time into the flight out: 0 -> 1
+			if (v > 0.0) {
+				any = true;
+				if (v >= 1.0) { rvActive = true; rvScale = 0.0; return; } // gone
+				k = rvEaseP(v); arc = v;
+				rvScale = 1.0 - smoothstep(0.7, 1.0, v);
+				swirl = uRvLeave > 1.5; dir = -1.0;
+			}
+		}
+		if (!any) return;
 		rvActive = true;
-		if (u >= 1.0) { rvScale = 0.0; return; } // not in flight yet: collapsed, draws nothing
 		float h1 = rvHash(vec3(rvPiv.xy * 1.37, 3.1)), h2 = rvHash(vec3(rvPiv.yx * 2.11, 7.7)), h3 = rvHash(vec3(rvPiv.xy * 0.73, 1.9));
-		// k = share of the flight still to go, from the tween of progress p = 1 - u
-		float p = 1.0 - u, k;
-		if (uRvEase == 0) k = u;
-		else if (uRvEase == 1) k = 1.0 - p * p * p;                                   // slow start, fast landing
-		else if (uRvEase == 3) k = 1.0 - (p < 0.5 ? 4.0 * p * p * p : 1.0 - pow(-2.0 * p + 2.0, 3.0) / 2.0);
-		else if (uRvEase == 4) { float q = p - 1.0; k = -(2.70158 * q * q * q + 1.70158 * q * q); } // overshoots its spot, settles back
-		else k = u * u;                                                                // fast start, slow landing
-		bool swirl = uRvFly > 1.5;
 		vec3 axis = normalize(vec3(h1 - 0.5, h2 - 0.5, h3 - 0.5) + vec3(0.0, 0.35, 0.0));
+		// the spin's sense is random per piece (h3), its axis too
 		float ang = k * (swirl ? 6.0 + 6.0 * h2 : 3.0 + 4.0 * h2) * (h3 < 0.5 ? -1.0 : 1.0);
 		float c = cos(ang), s = sin(ang), t = 1.0 - c;
 		rvRot = mat3(
@@ -156,21 +185,31 @@ const FLY_VS = /* glsl */`
 			t * axis.x * axis.y - s * axis.z, t * axis.y * axis.y + c, t * axis.y * axis.z + s * axis.x,
 			t * axis.x * axis.z + s * axis.y, t * axis.y * axis.z - s * axis.x, t * axis.z * axis.z + c);
 		float D = uRvFlyDist;
+		vec3 off;
 		if (swirl) {
 			vec3 p = rvPiv;
-			vec3 wind = normalize(vec3(1.0, 0.15, 0.55)) * 0.7;
-			vec3 off = vec3(h1 * 37.0, h2 * 11.0, h3 * 5.0);
+			vec3 wind = normalize(vec3(dir, 0.15, 0.55)) * 0.7;
+			vec3 o = vec3(h1 * 37.0, h2 * 11.0, h3 * 5.0);
 			const int STEPS = 8;
 			float h = D * (0.7 + 0.6 * h1) * k / float(STEPS);
-			for (int i = 0; i < STEPS; i++) p += (normalize(curl(p * 0.22 + off) + vec3(1e-4)) + wind) * h;
+			for (int i = 0; i < STEPS; i++) p += (normalize(curl(p * 0.22 + o) + vec3(1e-4)) + wind) * h;
 			p.z = max(p.z, 0.0);
-			rvOff = p - rvPiv;
+			off = p - rvPiv;
 		} else {
-			rvOff = vec3(D * (0.75 + 0.5 * h1) * k,
+			off = vec3(dir * D * (0.75 + 0.5 * h1) * k,
 				D * 0.3 * (h2 - 0.5) * k,
-				D * (0.2 + 0.3 * h3) * k + D * 0.12 * sin(3.14159 * u));
+				D * (0.2 + 0.3 * h3) * k + D * 0.12 * sin(3.14159 * arc));
 		}
-		rvScale = 1.0 - smoothstep(0.7, 1.0, u);
+		if (cam) {
+			// from the camera: start most of the way to it, a little to one side, and small,
+			// so perspective keeps it about its own size on screen; the path's own swirl or arc on top
+			vec3 toCam = uRvCam - rvPiv;
+			float f = 0.72 * clamp(k, 0.0, 1.1);
+			vec3 side = normalize(cross(toCam, vec3(0.0, 0.0, 1.0)) + vec3(1e-4));
+			off = toCam * f + side * (h1 - 0.5) * length(toCam) * 0.25 * k + off * 0.3;
+			rvScale *= 1.0 - f * 0.9;
+		}
+		rvOff = off;
 	}
 `
 
@@ -241,7 +280,7 @@ const PARTICLE_VS = /* glsl */`
 		// hidden until played: fly in for uRvLife seconds before the ink appears (the reverse of blowing away)
 		if ((uRvMode & 1) != 0 && (uRvFly < 0.5 || aColor < -1.5)) { float uu = ((-uRvLead + n * uRvBand) - age) / uRvLife; if (uu > 0.0 && uu < 1.0) u = uu; }
 		// gone once played: blow away for uRvLife seconds after the ink goes
-		if ((uRvMode & 2) != 0) { float uu = (age - (uRvHold + n * uRvBand)) / uRvLife; if (uu > 0.0 && uu < 1.0) u = uu; }
+		if ((uRvMode & 2) != 0 && (uRvLeave < 0.5 || aColor < -1.5)) { float uu = (age - (uRvHold + n * uRvBand)) / uRvLife; if (uu > 0.0 && uu < 1.0) u = uu; }
 		if (u < 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vAlpha = 0.0; return; }
 
 		// ease: seeds lift off slowly, then the wind takes them
@@ -497,7 +536,7 @@ const glyphKind = name => name.startsWith('notehead') ? 'head' : name.startsWith
 export class ScoreReveal {
 	constructor(stage) {
 		this.stage = stage
-		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc', ease: 'inout' }
+		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc', ease: 'inout', leave: 'blow', origin: 'right' }
 		this.uniforms = {
 			uRvTex: { value: new THREE.DataTexture(new Float32Array([0]), 1, 1, THREE.RedFormat, THREE.FloatType) },
 			uRvRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -510,6 +549,9 @@ export class ScoreReveal {
 			uRvFly: { value: 0 },
 			uRvGroup: { value: 0 },
 			uRvEase: { value: 3 },
+			uRvLeave: { value: 0 },
+			uRvFrom: { value: 0 },
+			uRvCam: { value: new THREE.Vector3() },
 			uRvFlyDur: { value: 1.4 },
 			uRvFlyDist: { value: 16 },
 			uRvEdgeColor: { value: new THREE.Color(1.6, 0.9, 0.4) },
@@ -524,6 +566,10 @@ export class ScoreReveal {
 		}
 		this.depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
 		patchMaterial(this.depthMat, this.uniforms, false)
+		this.depthMatStaff = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+		patchMaterial(this.depthMatStaff, this.uniforms, false, 'staff')
+		this.depthMatText = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+		patchMaterial(this.depthMatText, this.uniforms, false, 'text')
 		const m = stage.materials
 		patchMaterial(m.staff, this.uniforms, true, 'staff')
 		for (const k of ['ink', 'glyph', 'head']) patchMaterial(m[k], this.uniforms, true, 'ink')
@@ -560,11 +606,13 @@ export class ScoreReveal {
 		U.uRvKeepStaff.value = o.keepStaves ? 1 : 0
 		U.uRvFly.value = o.arrive === 'fly' ? 1 : o.arrive === 'curl' ? 2 : 0
 		U.uRvGroup.value = o.flyUnits ? 1 : 0
+		U.uRvLeave.value = o.leave === 'fly' ? 1 : o.leave === 'curl' ? 2 : 0
+		U.uRvFrom.value = o.origin === 'camera' ? 1 : 0
 		U.uRvEase.value = { linear: 0, in: 1, out: 2, inout: 3, back: 4 }[o.ease] ?? 3
 		U.uRvFlyDur.value = o.flyDur
 		U.uRvFlyDist.value = o.flyDist
 		// pieces in flight leave their chunk's bounds, so nothing of the score is culled while they fly
-		const fly = U.uRvFly.value && (U.uRvMode.value & 1)
+		const fly = (U.uRvFly.value && (U.uRvMode.value & 1)) || (U.uRvLeave.value && (U.uRvMode.value & 2))
 		this.stage.score?.built.group.traverse(m => { if (m.isMesh && !m.isPoints) m.frustumCulled = !fly })
 		const st = REVEAL_STYLES[o.style] || REVEAL_STYLES.dandelion
 		P.uRvLife.value = st.life
@@ -637,6 +685,7 @@ export class ScoreReveal {
 
 	_frame(t) {
 		this.uniforms.uRvTime.value = t
+		this.stage.camera.getWorldPosition(this.uniforms.uRvCam.value)
 		const r = this.stage.renderer, cam = this.stage.camera
 		const h = r.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y
 		this.pUniforms.uRvScale.value = h * 0.5 / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)
@@ -661,7 +710,7 @@ export class ScoreReveal {
 
 		s.built.group.traverse(o => {
 			if (!o.isMesh || o.isPoints) return
-			o.customDepthMaterial = this.depthMat
+			o.customDepthMaterial = o.userData.isText ? this.depthMatText : o.material === this.stage.materials.staff ? this.depthMatStaff : this.depthMat
 			if (o.userData.isText) patchMaterial(o.material, this.uniforms, false, 'text')
 		})
 		this._buildPieces(s, map)
