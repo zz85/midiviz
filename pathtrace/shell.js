@@ -20,7 +20,7 @@ export const SHELL = String.raw`
   <button class="pill" id="moreBtn" title="More: visuals, hall, render, share"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>More</button>
   <button class="pill" id="perfBtn" title="Performance: how she moves - body, head and eyes, hands and arms, bench"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2.5"/><path d="M6 21l2.5-9-3-2 1-2 4 2h3l4-2 1 2-3 2 2.5 9h-2.4l-2.1-7h-1l-2.1 7z"/></svg>Performance</button>
   <button class="pill" id="visualsBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>Visuals</button>
-  <button class="pill" id="audioBtn" title="Hall acoustics: room, seat, reverb, room boost, applause"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>Hall</button>
+  <button class="pill" id="audioBtn" title="Sound and hall acoustics: the piano's sound (soundfonts or the physical model), room, seat, reverb, room boost, applause"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>Hall</button>
   <button class="pill" id="renderBtn" title="Export the song as an MP4 video"><svg viewBox="0 0 24 24"><circle cx="7" cy="12" r="4"/><circle cx="16" cy="12" r="4" opacity=".55"/></svg>Render</button>
   <button class="pill" id="ptBtn" title="Path-traced still: this frame rendered by three-gpu-pathtracer or MuTracer, compared with the page's picture"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zm0 2.3L18.7 8 12 11.7 5.3 8zM5 9.7l6 3.3v6.6l-6-3.3zm8 9.9V13l6-3.3v6.6z"/></svg>Path trace</button>
   <button class="pill" id="shareBtn" title="Copy a link to this exact scene: wardrobe, look, camera, sound and the song at this moment"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7c0 .3 0 .5.1.8L8.4 11.2a3 3 0 1 0 0 3.6l6.7 3.4A3 3 0 1 0 18 16z"/></svg>Share</button>
@@ -160,7 +160,6 @@ export const SHELL = String.raw`
   <div class="field"><label>Vignette <span class="val" id="vigV"></span></label><input type="range" id="vig" min="0" max="1.2" step="0.01" value="0.55"></div>
   <label class="chk" title="Dust motes drifting through the spotlight"><input type="checkbox" id="dust">Dust in the light</label>
   <div class="field"><label>Dust <span class="val" id="dustAmtV"></span></label><input type="range" id="dustAmt" min="0" max="0.6" step="0.01" value="0.18"></div>
-  <div class="field"><label>Sound</label><select id="sf"></select></div>
   <div class="field" title="Fine-tune when the hands and keys move against the sound, if your speakers or headphones report their delay wrongly (Bluetooth often does). Positive = the picture later."><label>Picture vs sound</label><input type="range" id="avsync" min="-200" max="200" step="5" value="0"><span id="avsyncV">0 ms</span></div>
 </div>
 <div id="perfPop" class="pop ui">
@@ -192,6 +191,8 @@ export const SHELL = String.raw`
   <div class="field"><label>Bench height</label><input type="range" id="benchH" min="-15" max="15" step="1" value="0"><span id="benchHV">0 cm</span></div>
 </div>
 <div id="audioPop" class="pop ui">
+  <div class="sect">Sound</div>
+  <div class="field"><label>Sound</label><select id="sf"></select></div>
   <div class="sect">Hall acoustics</div>
   <div class="field"><label>Volume <span class="val" id="volV"></span></label><input type="range" id="vol" min="0" max="2" step="0.01" value="1"></div>
   <div class="field"><label>Room</label><select id="room"></select></div>
