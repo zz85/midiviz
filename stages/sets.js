@@ -25,7 +25,7 @@
 // controls (`fromUrl`), and how it builds its stage.
 import { createParkStage } from '../park/stage.js'
 import { parkSettings, wirePark } from '../park/controls.js'
-import { createLakeStage, LAKE_TIMES } from '../lake/stage.js'
+import { createLakeStage, LAKE_TIMES, LAKE_PLATFORMS } from '../lake/stage.js'
 
 const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 // the markup of a section's items, as the pages' menus write a field: a select, or a checkbox
@@ -60,11 +60,15 @@ export const SETS = [
       stageParts: h.stageParts, foreground: h.foreground, hair: h.hair, progress: h.progress, ...h.lake }),
     section: { id: 'lake', label: 'The lake', items: [
       { key: 'lakeTod', el: 'lakeTod', type: 'select', default: '0', url: 'sky', label: 'Sky', options: LAKE_TIMES.map(([v, n]) => [String(v), n]),
-        title: 'The sun below the horizon, as in Afterglow: from just after sunset to the blue hour, or set along the song from start to end' },
+        title: 'Where the sun stands: above the horizon (the sky stays golden, the sun and its light on her climb), or below it as in Afterglow, from just after sunset to the blue hour, or set along the song from start to end' },
+      { key: 'lakeStand', el: 'lakeStand', type: 'select', default: 'water', url: 'lstand', label: 'Piano on', options: LAKE_PLATFORMS,
+        title: 'What the piano stands on: the water itself, as in Afterglow, or a wooden deck or a stone plinth over it, as the hall of water\'s deck; the rings then start from its edges' },
     ] },
-    wire(s, settings) { settings.subscribe('lakeTod', v => s.setTime(v)) },
+    wire(s, settings) { settings.subscribe('lakeTod', v => s.setTime(v)); settings.subscribe('lakeStand', v => s.setPlatform(v)) },
     fromUrl(s, settings, params) {
       s.setTime(settings.get('lakeTod'))
+      s.setPlatform(settings.get('lakeStand'))
+      if (params.has('lsun') && Number.isFinite(+params.get('lsun'))) s.setSun(+params.get('lsun'))
       for (const k of ['keyGain', 'fillGain', 'envGain', 'exposure']) if (params.has(k)) s.opts[k] = +params.get(k)
     },
     // a still: the rings of the last 12 s already spreading

@@ -26,16 +26,22 @@ import * as THREE from 'three'
 import { create as createWorld } from './world/index.js'
 
 // the sun's elevation (deg), Afterglow's film arc runs from +0.6 to -4.5
-// (Afterglow pins the look above -1 deg, params.sunLook, so a higher sun looks like -1)
-export const LAKE_TIMES = [[0, 'Afterglow (−1°)'], [1, 'Late glow (−1.6°)'], [2, 'Dusk (−2.5°)'], [3, 'Blue hour (−4.5°)'], [4, 'Over the song']]
-const SUN = [-1, -1.6, -2.5, -4.5]
+// (Afterglow pins the look above -1 deg, params.sunLook, so a higher sun looks like -1; the
+// sun-up entries, 5-8, lift that pin, see sunUp below)
+export const LAKE_TIMES = [[5, 'Sun up (+10°)'], [6, 'Low sun (+6°)'], [7, 'Golden hour (+3°)'], [8, 'Sunset (+1°)'],
+  [0, 'Afterglow (−1°)'], [1, 'Late glow (−1.6°)'], [2, 'Dusk (−2.5°)'], [3, 'Blue hour (−4.5°)'], [4, 'Over the song']]
+const SUN = [-1, -1.6, -2.5, -4.5, null, 10, 6, 3, 1]
+// what the piano stands on: the water itself (Afterglow's), or a platform over it, its top
+// the page's floor, `h` cm above the water (as the hall of water's deck, waterhall/)
+export const LAKE_PLATFORMS = [['water', 'In the water'], ['deck', 'A wooden deck'], ['stone', 'A stone plinth']]
+const PLATFORM_H = { water: -3, deck: 32, stone: 48 }
 const lum = v => 0.2126 * v.x + 0.7152 * v.y + 0.0722 * v.z
 
 export function createLakeStage({ renderer, scene, camera, stageParts = () => [], foreground = () => [], hair = () => null,
   center = [0, 0], pianoFrame = null, emitters: extraFeet = [], yaw = 120,
   piano = {}, progress = () => 0, onStatus = () => {} }) {
   let world = null, on = false, building = null
-  const opts = { time: 0, keyGain: 4, fillGain: 1, envGain: 1.6, envEvery: 0.25, exposure: 1 }
+  const opts = { sun: null, platform: 'water', time: 0, keyGain: 4, fillGain: 1, envGain: 1.6, envEvery: 0.25, exposure: 1 }
   const saved = {}, hidden = new Map()
   // the page's piano: legs and lyre in its centimetres (concertstage/concert-grand.js)
   const LEGS = piano.legs ?? [[-66.5, -12], [66.5, -12], [-36, -185]], LYRE = piano.lyre ?? [0, -11]
@@ -59,7 +65,7 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
   const cam = new THREE.PerspectiveCamera(); cam.name = 'lake camera'
 
   // the key: from the horizon glow, its colour pulled toward white (Afterglow's rimNeutral), soft shadows
-  const key = new THREE.SpotLight(0xffffff, 1, 0, 0.09, 0.5, 0)
+  const key = new THREE.SpotLight(0xffffff, 1, 0, 0.12, 0.5, 0)   // (0.12 rad: 4.8 m across at 40 m, a platform under her and the piano too)
   key.castShadow = true; key.shadow.mapSize.set(2048, 2048)
   key.shadow.camera.near = 36; key.shadow.camera.far = 45; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.01; key.shadow.radius = 4
   key.name = 'lake key'
@@ -69,21 +75,25 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
   // the fill: the open sky behind the camera side, cool, no shadows (the dusk sky lights the side away from the glow)
   const fill = new THREE.DirectionalLight(0xffffff, 0); fill.name = 'lake fill'
   fill.target.position.copy(keyAt); rig.add(fill.target); lake.add(fill)
-  function lights() {
+  function lights(sunTrue = -1) {
     const g = world.glowLight
     rig.updateMatrixWorld(true)
     const c = keyAt.clone().applyMatrix4(rig.matrixWorld)
     const d = g.direction.clone(); d.y = Math.max(d.y, 0.12); d.normalize()
+    // a sun above the horizon: the key comes from the sun itself, as bright again as the glow
+    // for each 2 deg it stands up (and the exposure is down by the sky's gain, expOf)
+    const up = sunUp(sunTrue) ? sunTrue : 0
+    if (up) { const r = up * Math.PI / 180, hz = Math.hypot(d.x, d.z) || 1; d.set(d.x / hz * Math.cos(r), Math.max(Math.sin(r), 0.04), d.z / hz * Math.cos(r)).normalize() }
     key.position.copy(c).addScaledVector(d, 40)
     const li = lum(g.irradiance), n = 0.6
     key.color.setRGB(g.irradiance.x * (1 - n) + li * n, g.irradiance.y * (1 - n) + li * n, g.irradiance.z * (1 - n) + li * n)
     const lc = 0.2126 * key.color.r + 0.7152 * key.color.g + 0.0722 * key.color.b
     if (lc > 0) key.color.multiplyScalar(1 / lc)
-    key.intensity = li * opts.keyGain
+    key.intensity = li * opts.keyGain * (up ? (1 + up / 2) / expOf(sunTrue) : 1)
     // opposite the glow in azimuth, 45 deg up; the blue of the sky away from the sun
     fill.position.copy(c).add(new THREE.Vector3(-d.x, 0, -d.z).normalize().multiplyScalar(28).setY(28))
     fill.color.setRGB(0.62, 0.72, 1.0)
-    fill.intensity = li * 0.35 * opts.fillGain
+    fill.intensity = li * 0.35 * opts.fillGain * (up ? 1 / expOf(sunTrue) : 1)
     lake.environmentIntensity = opts.envGain
     const h = hair()
     if (h?.uniforms?.uAmbient) {
@@ -96,7 +106,7 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
   // from its solver's leg and foot vibration; here from the notes as they sound)
   let clock = 0, ripples = [], ripplesDirty = false
   function ring(at, amp, src, ago = 0) { ripples.push({ t: clock - ago, pos: [at[0], 0, at[1]], amp, src }); ripplesDirty = true }
-  const legsR = () => LEGS.map(p => toRig(onPiano(p))), lyreR = () => toRig(onPiano(LYRE))
+  const legsR = () => LEGS.map(p => toRig(edgeOf(onPiano(p)))), lyreR = () => toRig(edgeOf(onPiano(LYRE)))
   // (velocity 0-1, as the piano takes it, or MIDI 0-127)
   // (`ago`: seconds since it sounded, to seed a still with the rings already spreading)
   function noteOn(midi, v = 0.7, ago = 0) {
@@ -120,18 +130,126 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     world = await createWorld({ renderer, width: s.x, height: s.y, quality: 'preview', rigGroup: rig, scene: lake,
       options: { world: { setSceneEnvironment: false } } })
     lake.add(world.group)
-    // the piano's legs and the bench's as continuous micro rings, the bed shallow under the piano
-    const bench = piano.bench ?? [[-26, 33], [26, 33], [-26, 61], [26, 61]]
-    world.setEmitters([...[...LEGS, ...bench].map(onPiano), ...extraFeet].map(([x, z], i) => { const [rx, rz] = toRig([x, z]); return { x: rx, z: rz, amp: world.params.water.microAmp * (0.7 + 0.15 * (i % 4)), wavelength: world.params.water.microLambda, radius: world.params.water.microRadius, phase: i * 1.7 } }))
     world.setPerfRipples([])
     onStatus('')
   }
-  const sunNow = () => opts.time < 4 ? SUN[opts.time] : 0.6 + (-4.5 - 0.6) * Math.max(0, Math.min(1, progress()))
+  const sunNow = () => opts.sun != null ? opts.sun : opts.time !== 4 ? SUN[opts.time] ?? -1 : 0.6 + (-4.5 - 0.6) * Math.max(0, Math.min(1, progress()))
+  // ── the sun above the horizon. Afterglow's sky is a table measured at sun -1 deg and carried
+  // to other elevations by exp(k (s + 1)) gains, which washes everything white a few degrees
+  // up. So for a sun above the horizon the world gets a LOOK elevation that rises toward
+  // LOOK_MAX (+2.5 deg, a golden sky) and stops, the exposure comes down by the sky's gain,
+  // and the TRUE elevation places the sun's disk and the key light that lights her.
+  const LOOK_MAX = 2.5, PIN = [-1.0, 0.15]
+  const sunUp = s => s > 0 && (opts.sun != null || opts.time >= 5)
+  const lookOf = s => sunUp(s) ? LOOK_MAX * (1 - Math.exp(-s / LOOK_MAX)) : s
+  const expOf = s => sunUp(s) ? Math.exp(-0.36 * (lookOf(s) + 1)) : 1
+  let sunDisk = null
+  function makeSunDisk() {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uCol: { value: new THREE.Color(1, 0.62, 0.32) }, uGain: { value: 1 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // the disk (r < 0.12 of the quad: 0.6 deg across) and its halo (an exp fall-off over the
+      // quad's 5 deg); HDR, so the tone mapping turns the core white
+      fragmentShader: `uniform vec3 uCol; uniform float uGain; varying vec2 vUv;
+        void main() { float r = length(vUv); if (r > 1.0) discard;
+          float core = 1.0 - smoothstep(0.105, 0.125, r);
+          float halo = exp(-r * 16.0) * 1.2 + exp(-r * 5.0) * 0.25;
+          vec3 c = (vec3(1.0, 0.86, 0.66) * core * 80.0 + uCol * halo * 4.0) * uGain;
+          gl_FragColor = vec4(c, 1.0); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: true })
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); d.name = 'lake sun'; d.frustumCulled = false; d.renderOrder = -900
+    lake.add(d); return d
+  }
+  const _sd = new THREE.Vector3()
+  function placeSun(s) {
+    sunDisk ??= makeSunDisk()
+    sunDisk.visible = sunUp(s) || s > -0.6
+    if (!sunDisk.visible) return
+    const D = 20000, r = s * Math.PI / 180
+    _sd.set(0, Math.sin(r), -Math.cos(r))            // A = 0 is the sun's azimuth, -z (Afterglow's frame)
+    sunDisk.position.copy(cam.position).addScaledVector(_sd, D)
+    sunDisk.quaternion.copy(cam.quaternion)
+    sunDisk.scale.setScalar(2 * D * Math.tan(2.5 * Math.PI / 180))
+    // lower: redder and dimmer (the air it crosses), and gone below the horizon
+    const t = Math.max(0, Math.min(1, s / 10))
+    sunDisk.material.uniforms.uCol.value.setRGB(1, 0.42 + 0.35 * t, 0.18 + 0.4 * t)
+    sunDisk.material.uniforms.uGain.value = Math.max(0, Math.min(1, (s + 0.6) / 1.2)) * (0.5 + 0.5 * t)
+  }
+
+  // ── the platform: a deck or a plinth in the water under the piano and the bench, its top the
+  // page's floor, the water `h` below it; the rings then start from its edges
+  const platform = new THREE.Group(); platform.name = 'lake platform'; bridge.add(platform)
+  let platKind = null, platRect = null
+  function planksTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d')
+    let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let i = 0; i < 16; i++) {
+      const y = i * 64, v = 0.8 + R() * 0.35
+      g.fillStyle = `rgb(${92 * v | 0},${62 * v | 0},${34 * v | 0})`; g.fillRect(0, y, 1024, 64)
+      for (let k = 0; k < 40; k++) { g.strokeStyle = `rgba(${R() > 0.5 ? '140,100,60' : '30,18,8'},${0.08 + R() * 0.12})`; g.lineWidth = 0.5 + R() * 1.5; g.beginPath(); const yy = y + R() * 64; g.moveTo(0, yy); g.bezierCurveTo(340, yy + (R() - 0.5) * 8, 680, yy + (R() - 0.5) * 8, 1024, yy + (R() - 0.5) * 4); g.stroke() }
+      for (let x = R() * 1024; x < 1024; x += 1024 * (0.4 + R() * 0.6)) { g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x, y, 2, 64) }
+      g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(0, y, 1024, 2)
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8
+    return t
+  }
+  function buildPlatform(kind) {
+    for (const o of [...platform.children]) { platform.remove(o); o.traverse(m => { m.geometry?.dispose(); [m.material].flat().forEach(x => { x?.map?.dispose(); x?.dispose?.() }) }) }
+    platKind = kind; platRect = null
+    bridge.position.y = PLATFORM_H[kind] / 100
+    if (kind === 'water') return
+    // around the piano (its legs, page cm) and the bench, with a margin
+    const pts = [...LEGS, ...(piano.bench ?? [[-26, 33], [26, 33], [-26, 61], [26, 61]])].map(onPiano)
+    const pad = kind === 'deck' ? 70 : 55
+    const x0 = Math.min(...pts.map(p => p[0])) - pad, x1 = Math.max(...pts.map(p => p[0])) + pad
+    const z0 = Math.min(...pts.map(p => p[1])) - pad, z1 = Math.max(...pts.map(p => p[1])) + pad + 40
+    platRect = [x0, x1, z0, z1]
+    const h = PLATFORM_H[kind] + 60, w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
+    const add = (geo, mat, y, x = cx, z = cz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; platform.add(m); return m }
+    if (kind === 'deck') {
+      const map = planksTex(); map.repeat.set(w / 256, d / 256); map.rotation = Math.PI / 2
+      const top = new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0 })
+      const side = new THREE.MeshStandardMaterial({ color: 0x2a1c10, roughness: 0.7 })
+      add(new THREE.BoxGeometry(w, 6, d), [side, side, top, side, side, side], -3)
+      add(new THREE.BoxGeometry(w - 16, h - 6, d - 16), side, -6 - (h - 6) / 2)   // the frame under the boards
+      for (const [px, pz] of [[x0 + 12, z0 + 12], [x1 - 12, z0 + 12], [x0 + 12, z1 - 12], [x1 - 12, z1 - 12]])   // posts at the corners
+        add(new THREE.CylinderGeometry(7, 8, h + 20, 16), side, -(h + 20) / 2 + 2, px, pz)
+    } else {
+      const top = new THREE.MeshPhysicalMaterial({ color: 0x5b5a58, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.4 })
+      const side = new THREE.MeshStandardMaterial({ color: 0x3a3936, roughness: 0.8 })
+      add(new THREE.BoxGeometry(w, 8, d), [side, side, top, side, side, side], -4)
+      add(new THREE.BoxGeometry(w - 10, h - 8, d - 10), side, -8 - (h - 8) / 2)
+      add(new THREE.BoxGeometry(w + 30, 18, d + 30), side, -h + 4)                // a wider footing in the water
+    }
+  }
+  // a point of the page (cm) on the platform's nearest edge: where its rings start
+  const edgeOf = ([x, z]) => {
+    if (!platRect) return [x, z]
+    const [x0, x1, z0, z1] = platRect, c = [[x0, z, x - x0], [x1, z, x1 - x], [x, z0, z - z0], [x, z1, z1 - z]].sort((a, b) => a[2] - b[2])[0]
+    return [Math.max(x0, Math.min(x1, c[0])), Math.max(z0, Math.min(z1, c[1]))]
+  }
+
+  // the piano's legs and the bench's as continuous micro rings, the bed shallow under the piano;
+  // on a platform, its corners and the middles of its sides
+  function emitters() {
+    const bench = piano.bench ?? [[-26, 33], [26, 33], [-26, 61], [26, 61]]
+    let feet = [...[...LEGS, ...bench].map(onPiano), ...extraFeet]
+    if (platRect) { const [x0, x1, z0, z1] = platRect, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2; feet = [[x0, z0], [x1, z0], [x0, z1], [x1, z1], [mx, z0], [mx, z1], [x0, mz], [x1, mz]] }
+    world.setEmitters(feet.map(([x, z], i) => { const [rx, rz] = toRig([x, z]); return { x: rx, z: rz, amp: world.params.water.microAmp * (0.7 + 0.15 * (i % 4)), wavelength: world.params.water.microLambda, radius: world.params.water.microRadius, phase: i * 1.7 } }))
+  }
+  function setPlatform(kind) {
+    if (!PLATFORM_H[kind]) kind = 'water'
+    opts.platform = kind
+    if (kind === platKind) return
+    buildPlatform(kind)
+    if (world) emitters()
+  }
 
   async function set(want) {
     if (want === on) return
     if (want) {
       if (!world) { building ??= build(); await building }
+      platKind = null; setPlatform(opts.platform)
       for (const o of stageParts()) if (o) { hidden.set(o, o.visible); o.visible = false }
       // every light of the page's own goes out too (the lid's warm panel among them): the lake lights her
       scene.traverse(o => { if (o.isLight && o.visible && !hidden.has(o)) { hidden.set(o, true); o.visible = false } })
@@ -164,8 +282,10 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
   let lastEnv = -1e9, lastSun = NaN
   function draw() {
     carryCamera()
-    const sun = sunNow()
+    const sunTrue = sunNow(), sun = lookOf(sunTrue)
+    world.params.sunLook = sunUp(sunTrue) ? [90, 1] : PIN
     world.setSunElevation(sun)
+    placeSun(sunTrue)
     const env = clock - lastEnv >= opts.envEvery || sun !== lastSun || clock < lastEnv
     if (env) { lastEnv = clock; lastSun = sun }
     flushRipples()
@@ -181,11 +301,11 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     try {
       world.prepareFrame(clock, { camera: cam, env })
       lake.environment = world.envMap; lake.environmentIntensity = opts.envGain
-      if (env) lights()
+      if (env) lights(sunTrue)
       // her materials read scene.environment of the root being drawn (the lake's); her own envMaps stay
       renderer.toneMapping = THREE.NeutralToneMapping
       const ex = renderer.toneMappingExposure
-      renderer.toneMappingExposure = ex * opts.exposure * world.params.exposure
+      renderer.toneMappingExposure = ex * opts.exposure * world.params.exposure * expOf(sunTrue)
       renderer.render(lake, cam)
       renderer.toneMappingExposure = ex
     } finally {
@@ -213,6 +333,8 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     shows: o => !on || !hidden.has(o),
     keepHidden(o) { if (on) { hidden.set(o, hidden.get(o) ?? true); o.visible = false } },
     setTime(i) { opts.time = +i },
+    setSun(deg) { opts.sun = deg == null || deg === '' ? null : +deg },
+    setPlatform,
     setKey(g) { opts.keyGain = +g },
     noteOn, pedal,
     update(dt) { if (on) clock += dt },
