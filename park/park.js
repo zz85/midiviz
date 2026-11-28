@@ -63,7 +63,7 @@ export async function createPark(renderer, { time = 1.4, style = 'summer', azimu
   // lawn and its place on it widened with it.
   const CM = CM1 / scale;
   LAWN.r = LAWN_R / scale; LAWN.blend = LAWN_BLEND / scale;
-  const S = { time, style, azimuth, clouds, towers: 1, wind, windDir: 30, paint, paintPerformers: false, bloom: 0.55, birds: true, contrail: true, ambience: 0.7 };
+  const S = { time, style, azimuth, clouds, towers: 1, wind, windDir: 30, paint, paintNear: 1, paintPerformers: false, bloom: 0.55, birds: true, contrail: true, ambience: 0.7 };
   const shared = makeShared();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 8000);
@@ -277,6 +277,8 @@ export async function createPark(renderer, { time = 1.4, style = 'summer', azimu
     const together = S.paintPerformers
     post.render(scene, camera, {
       bloom: S.bloom, paint: Math.min(6, S.paint * renderer.getPixelRatio()),
+      // (the brush on what the duo's layers draw, as a share of the park's: S.paintNear)
+      paintNear: S.paintNear, near: S.paintNear < 1 ? () => renderDuoLayers(together ? 3 : 1) : null,
       background: () => renderDuoLayers(together ? 3 : 1),
       depthScene: duoScene, depthCamera: duoCam,
       overlay: together ? null : () => renderDuoLayers(2),

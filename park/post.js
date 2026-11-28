@@ -156,11 +156,12 @@ export function makePost(renderer) {
         gl_FragColor = s / wsum;
       }`,
   });
+  const nearMask = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
   const kuwahara = new THREE.ShaderMaterial({
-    uniforms: { tIn: { value: null }, tTensor: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 5 }, uHard: { value: 8 }, uSharp: { value: 8 }, uAlpha: { value: 1 } },
+    uniforms: { tIn: { value: null }, tTensor: { value: null }, uTexel: { value: new THREE.Vector2() }, tNear: { value: null }, uNearK: { value: 1 }, uRadius: { value: 5 }, uHard: { value: 8 }, uSharp: { value: 8 }, uAlpha: { value: 1 } },
     vertexShader: VS,
     fragmentShader: /* glsl */ `
-      uniform sampler2D tIn, tTensor; uniform vec2 uTexel; uniform float uRadius, uHard, uSharp, uAlpha;
+      uniform sampler2D tIn, tTensor, tNear; uniform vec2 uTexel; uniform float uRadius, uHard, uSharp, uAlpha, uNearK;
       varying vec2 vUv;
       void main() {
         vec3 t = texture2D(tTensor, vUv).xyz;
@@ -171,7 +172,8 @@ export function makePost(renderer) {
         vec2 dir = dot(v, v) > 1e-10 ? normalize(v) : vec2(0.0, 1.0);
         float phi = -atan(dir.y, dir.x);
         float A = (l1 + l2 > 1e-10) ? (l1 - l2) / (l1 + l2) : 0.0;
-        float r = uRadius;
+        // (smaller on what o.near drew, the piano and the performers: its mask, at half size, soft-edged)
+        float r = uNearK < 1.0 ? max(0.5, uRadius * mix(1.0, uNearK, texture2D(tNear, vUv).r)) : uRadius;
         float a = r * clamp((uAlpha + A) / uAlpha, 0.1, 2.0);
         float b = r * clamp(uAlpha / (uAlpha + A), 0.1, 2.0);
         float cp = cos(phi), sp = sin(phi);
@@ -275,6 +277,7 @@ export function makePost(renderer) {
     targets.tA = rt(W, H); targets.tB = rt(W, H);
     targets.paint = rt(W, H, { type: THREE.UnsignedByteType });
     targets.overlay = rt(W, H, { depthBuffer: true, samples: 4 });
+    targets.near = rt(Math.ceil(W / 2), Math.ceil(H / 2), { type: THREE.UnsignedByteType, depthBuffer: true });
     targets.overlayGrade = rt(W, H, { type: THREE.UnsignedByteType });
     bloom.setSize(W, H);
     const tex = new THREE.Vector2(1 / W, 1 / H);
@@ -322,6 +325,15 @@ export function makePost(renderer) {
       blur.uniforms.tIn.value = targets.tB.texture; blur.uniforms.uDir.value.set(0, 1 / size.y); pass(blur, targets.tA);
       kuwahara.uniforms.tIn.value = img; kuwahara.uniforms.tTensor.value = targets.tA.texture;
       kuwahara.uniforms.uRadius.value = o.paint;
+      kuwahara.uniforms.uNearK.value = o.near && o.paintNear < 1 ? Math.max(0, o.paintNear) : 1;
+      if (o.near && o.paintNear < 1) {
+        // the mask of what o.near draws (white), with the park's depth in front of it
+        renderer.setRenderTarget(targets.near); renderer.setClearColor(0x000000, 0); renderer.clear();
+        environmentDepth(scene, camera);
+        const sc = o.depthScene, prev = sc?.overrideMaterial; if (sc) sc.overrideMaterial = nearMask;
+        try { o.near(); } finally { if (sc) sc.overrideMaterial = prev; }
+        kuwahara.uniforms.tNear.value = targets.near.texture;
+      }
       pass(kuwahara, targets.paint);
       img = targets.paint.texture;
     }

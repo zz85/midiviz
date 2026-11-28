@@ -81,6 +81,7 @@ export function createParkStage({ renderer, scene, camera, stageParts = () => []
     park = await createPark(renderer, { time: opts.time + 0.4, style: opts.style, scale: opts.scale, layout, turn: layout === 'solo' ? -opts.turn * Math.PI / 180 : 0, azimuth: opts.azimuth, wind: opts.wind, clouds: opts.clouds })
     park.setAmbience(opts.ambience)
     park.S.paintPerformers = opts.painted
+    if (opts.brush) Object.assign(park.S, opts.brush)
     onStatus('')
   }
 
@@ -118,6 +119,8 @@ export function createParkStage({ renderer, scene, camera, stageParts = () => []
     set,
     /** Whether a stage part should show (for the page's own switches, such as the dust). */
     shows: o => !on || !hidden.has(o),
+    /** The painterly brush: its size over the park (CSS px) and its share on her and the piano. */
+    setBrush(paint, paintNear) { opts.brush = { paint: +paint, paintNear: +paintNear }; if (park) Object.assign(park.S, opts.brush) },
     keepHidden(o) { if (on) { hidden.set(o, hidden.get(o) ?? true); o.visible = false } },
     setTime(i) { opts.time = +i; park?.setTime(opts.time + 0.4) },
     setStyle(s) { opts.style = s; park?.setStyle(s) },

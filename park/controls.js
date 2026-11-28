@@ -15,6 +15,10 @@ export const PARK_TREES = [['summer', 'Summer'], ['sakura', 'Cherry blossom'], [
 export const PARK_SCALES = [['0.45', '0.45 size'], ['0.5', '1/2 size'], ['0.75', '3/4 size'], ['1', 'full size']]
 export const PARK_DEFAULTS = { tod: 1, tree: 'summer', amb: true, paint: false, scale: 0.45, azimuth: 55, ambience: 0.7, wind: 1.2, clouds: 0.5 }
 
+// the painterly brush, in CSS pixels (park.js S.paint), and its share on the piano, the
+// performers and whatever else is drawn with them, which are seen close (S.paintNear)
+const BRUSH = { parkBrush: { label: 'Brush size', min: 0, max: 6, step: 0.1, default: 2.5 }, parkBrushNear: { label: 'Brush on the piano', min: 0, max: 1, step: 0.05, default: 1 } }
+
 const IDS = { tod: 'parkTod', tree: 'parkTree', amb: 'parkAmb', paint: 'parkPaint', scale: 'parkScale' }
 // (the studio's own, with no control in the menus: no element, a range of their own)
 const STUDIO = { parkSun: { label: 'Sun bearing', min: 0, max: 360, step: 1 }, parkAmbience: { label: 'Birds and wind level', min: 0, max: 2, step: 0.05 }, parkScale: { label: 'Park size', min: 0.1, max: 2, step: 0.05 },
@@ -45,6 +49,10 @@ export function parkSettings({ ids = {}, birdsKey = 'birds', scale = false, when
     { key: 'parkWind', el: null, type: 'range', default: PARK_DEFAULTS.wind, url: 'pwind', studio: true, ...STUDIO.parkWind, title: "The wind's strength: the grass and the leaves, the clouds' drift and the sound of it; 1.2 as made, 0 still" },
     { key: 'parkClouds', el: null, type: 'range', default: PARK_DEFAULTS.clouds, url: 'pclouds', studio: true, ...STUDIO.parkClouds, title: 'Cloud cover, 0 a clear sky to 1 overcast; 0.5 as made' },
   )
+  items.push(
+    { key: 'parkBrush', el: null, type: 'range', url: 'pbrush', studio: true, ...BRUSH.parkBrush, title: "The painterly brush's radius over the park, in pixels; 2.5 as made, 0 no painting" },
+    { key: 'parkBrushNear', el: null, type: 'range', url: 'pbrushnear', studio: true, ...BRUSH.parkBrushNear, title: `The brush on the piano${her ? '' : ' and the duo'}, as a share of the park's: 1 as made, lower keeps the keys crisp` },
+  )
   return { id: 'park', label: 'The park', when, timeOffset, items }
 }
 
@@ -74,6 +82,8 @@ export function wirePark(S, park, { playing = () => true, timeOffset = 0, onChan
   S.subscribe('parkTod', v => { park.setTime(+v + timeOffset); onChange() })
   S.subscribe('parkTree', v => { park.setStyle(v); onChange() })
   S.subscribe('parkAmb', () => { sound(); onChange() })
+  const brush = () => { if (park.S) Object.assign(park.S, { paint: S.get('parkBrush'), paintNear: S.get('parkBrushNear') }); else park.setBrush?.(S.get('parkBrush'), S.get('parkBrushNear')); onChange() }
+  S.subscribe('parkBrush', brush); S.subscribe('parkBrushNear', brush)
   S.subscribe('parkPaint', v => { if (park.S) park.S.paintPerformers = v; else park.setPainted?.(v); onChange() })
   S.subscribe('parkSun', v => { park.setAzimuth(v); onChange() })
   S.subscribe('parkAmbience', v => { park.setAmbience(v); onChange() })
@@ -81,5 +91,6 @@ export function wirePark(S, park, { playing = () => true, timeOffset = 0, onChan
   S.subscribe('parkClouds', v => { park.setClouds(v); onChange() })
   // (the values a link brought, before any change)
   park.setAzimuth(S.get('parkSun')); park.setAmbience(S.get('parkAmbience')); park.setWind(S.get('parkWind')); park.setClouds(S.get('parkClouds'))
+  if (park.S) Object.assign(park.S, { paint: S.get('parkBrush'), paintNear: S.get('parkBrushNear') }); else park.setBrush?.(S.get('parkBrush'), S.get('parkBrushNear'))
   return { sound }
 }
