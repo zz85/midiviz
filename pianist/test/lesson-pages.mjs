@@ -28,14 +28,25 @@ for (const [page, ready] of PAGES) for (const [cam, dir] of CASES) {
   await p.waitForTimeout(6000)
   const r = await p.evaluate(() => {
     const S = window.__settings, st = document.querySelector('.studio')
-    const folder = [...st.querySelectorAll('.tp-fldv')].find(f => f.querySelector('.tp-fldv_t')?.textContent === 'Lesson')
-    return { on: S.get('lesson'), cam: S.get('lessonCam'), dir: S.get('lessonDir'), tilt: S.get('lessonTilt'), n: folder ? folder.querySelectorAll('.tp-lblv').length : 0, q: S.query(location.search).toString(), notes: window.__lesson?.view.count ?? -1, keys: window.__lesson?.view.on?.size ?? -1, group: window.__lesson?.view.group.visible }
+    const folderOf = name => [...st.querySelectorAll('.tp-fldv')].find(f => f.querySelector('.tp-fldv_t')?.textContent === name)
+    const folder = folderOf('Lesson'), fx = folderOf('Lesson particles')
+    const shown = f => f ? [...f.querySelectorAll('.tp-lblv')].filter(e => !e.closest('.tp-v-hidden')).length : 0
+    return { on: S.get('lesson'), cam: S.get('lessonCam'), dir: S.get('lessonDir'), tilt: S.get('lessonTilt'), n: shown(folder), nfx: shown(fx), menu: document.getElementById('lessonOn')?.checked, particles: window.__lesson?.view.particles ?? -1, q: S.query(location.search).toString(), notes: window.__lesson?.view.count ?? -1, keys: window.__lesson?.view.on?.size ?? -1, group: window.__lesson?.view.group.visible }
   })
   check(r.on && r.cam === cam && r.dir === dir, `${tag} read from the link (tilt ${r.tilt})`)
   check(r.notes > 0 && r.group === false, `${tag} ${r.notes} notes on the lane, ${r.keys} keys lit; the lane hidden between frames`)
-  check(r.n === 8, `${tag} Lesson folder with ${r.n} bindings`)
+  check(r.n >= 19 && r.nfx === 11, `${tag} Lesson folder with ${r.n} bindings, Lesson particles with ${r.nfx}`)
+  check(r.menu === true, `${tag} the Camera menu's Lesson mode checkbox is on`)
+  check(r.particles > 50, `${tag} ${r.particles} curl particles alive`)
   check(/lesson=1/.test(r.q) && (cam === 'first' || r.q.includes(`lcam=${cam}`)) && (dir === 'fall' || r.q.includes(`ldir=${dir}`)), `${tag} kept in the address bar: ${r.q.split('&').filter(x => /^l/.test(x)).join('&')}`)
   await p.screenshot({ path: `${OUT}${page.slice(0, 3)}_${cam}_${dir}.png` })
+  if (cam === 'first') {
+    await p.evaluate(() => { const S = window.__settings; S.set('lessonBg', 'clear'); S.set('lessonCurlBurst', 90); S.set('lessonCurlStrength', 70) })
+    await p.waitForTimeout(1500)
+    await p.screenshot({ path: `${OUT}${page.slice(0, 3)}_${cam}_clear_curl.png` })
+    const off = await p.evaluate(async () => { const c = document.getElementById('lessonOn'); c.click(); await new Promise(r => setTimeout(r, 500)); return { store: window.__settings.get('lesson'), bed: window.__lesson.view.group.getObjectByName('lesson-bed').visible } })
+    check(off.store === false && off.bed === false, `${tag} the menu checkbox turns it off; Transparent hides the bed`)
+  }
   check(!errs.length, `${tag} no page errors${errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''}`)
   await p.close()
 }

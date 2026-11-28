@@ -64,8 +64,8 @@ export const LESSON_COLORS = { R: '#ffc93c', L: '#2f8bff' }
  * note lands back on its key). notes: sorted by time.
  * No three.js here: the tests run it alone.
  */
-export function layoutLane(notes, t, dir = 'fall', { put, spark = () => {}, sparkLife = 0.9 } = {}) {
-  const speed = LANE_LEN / LOOKAHEAD
+export function layoutLane(notes, t, dir = 'fall', { put, spark = () => {}, sparkLife = 0.9, lookahead = LOOKAHEAD } = {}) {
+  const LOOKAHEAD = lookahead, speed = LANE_LEN / LOOKAHEAD
   const g = speed * speed / (2 * FOUNT_H)      // a fountain note's deceleration: it peaks FOUNT_H up
   const risesOf = (nt, i) => dir === 'rise' ? true : dir === 'phase' ? Math.floor(nt.time / PHASE) % 2 === 1
     : dir === 'random' ? ((Math.imul(i ^ (nt.midi << 16), 2654435761) >>> 16) & 1) === 1 : false
@@ -115,6 +115,150 @@ export function layoutLane(notes, t, dir = 'fall', { put, spark = () => {}, spar
   }
 }
 
+// Curl noise (Bridson, Hourihan and Nordenstam, SIGGRAPH 2007): the curl of a vector potential
+// made of three simplex noise fields (Ashima Arts / Stefan Gustavson's snoise, MIT), so the flow
+// has no sources or sinks and swirls without bunching. Each particle is integrated in the vertex
+// shader from its birth to now in fixed steps, through a field that drifts with song time, so a
+// frame depends on song time alone, as the rest of the lane does (a seek or an export draws it
+// the same), with nothing kept from frame to frame.
+const SNOISE = /* glsl */`
+  vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+  vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+  vec4 permute(vec4 x) { return mod289(((x * 34.0) + 10.0) * x); }
+  vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+  float snoise(vec3 v) {
+    const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+    vec3 i = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+    vec3 x1 = x0 - i1 + C.xxx;
+    vec3 x2 = x0 - i2 + C.yyy;
+    vec3 x3 = x0 - D.yyy;
+    i = mod289(i);
+    vec4 p = permute(permute(permute(i.z + vec4(0.0, i1.z, i2.z, 1.0)) + i.y + vec4(0.0, i1.y, i2.y, 1.0)) + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+    float n_ = 0.142857142857;
+    vec3 ns = n_ * D.wyz - D.xzx;
+    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_);
+    vec4 x = x_ * ns.x + ns.yyyy;
+    vec4 y = y_ * ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+    vec4 b0 = vec4(x.xy, y.xy);
+    vec4 b1 = vec4(x.zw, y.zw);
+    vec4 s0 = floor(b0) * 2.0 + 1.0;
+    vec4 s1 = floor(b1) * 2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+    vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+    vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+    vec3 p0 = vec3(a0.xy, h.x);
+    vec3 p1 = vec3(a0.zw, h.y);
+    vec3 p2 = vec3(a1.xy, h.z);
+    vec3 p3 = vec3(a1.zw, h.w);
+    vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+    p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+    vec4 m = max(0.5 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+    m = m * m;
+    return 105.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+  }
+  vec3 potential(vec3 p) { return vec3(snoise(p), snoise(p + vec3(31.416, -47.853, 12.793)), snoise(p + vec3(-23.4, 19.1, 61.7))); }
+  vec3 curlNoise(vec3 p) {
+    const float e = 0.1;
+    vec3 dx = vec3(e, 0.0, 0.0), dy = vec3(0.0, e, 0.0), dz = vec3(0.0, 0.0, e);
+    vec3 px0 = potential(p - dx), px1 = potential(p + dx);
+    vec3 py0 = potential(p - dy), py1 = potential(p + dy);
+    vec3 pz0 = potential(p - dz), pz1 = potential(p + dz);
+    return vec3((py1.z - py0.z) - (pz1.y - pz0.y), (pz1.x - pz0.x) - (px1.z - px0.z), (px1.y - px0.y) - (py1.x - py0.x)) / (2.0 * e);
+  }`
+
+const CURL_MAX = 8000, CURL_STEPS = 8
+function createCurlPlume() {
+  const aBirth = new Float32Array(CURL_MAX * 4)    // x, y, z where it starts; the song time it is born
+  const aSeed = new Float32Array(CURL_MAX * 4)     // r, g, b; a hash in 0..1
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CURL_MAX * 3), 3))
+  const bA = new THREE.BufferAttribute(aBirth, 4).setUsage(THREE.DynamicDrawUsage)
+  const sA = new THREE.BufferAttribute(aSeed, 4).setUsage(THREE.DynamicDrawUsage)
+  geo.setAttribute('aBirth', bA); geo.setAttribute('aSeed', sA)
+  geo.setDrawRange(0, 0)
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 }, uScale: { value: 600 }, uRise: { value: 38 }, uStrength: { value: 26 }, uScaleN: { value: 0.035 }, uEvolve: { value: 0.25 }, uLife: { value: 2.2 }, uSize: { value: 1 }, uBright: { value: 1 } },
+    vertexShader: /* glsl */`
+      attribute vec4 aBirth; attribute vec4 aSeed;
+      uniform float uT, uScale, uRise, uStrength, uScaleN, uEvolve, uLife, uSize;
+      varying vec3 vC; varying float vA;
+      ${SNOISE}
+      void main() {
+        float age = uT - aBirth.w, life = uLife * (0.6 + 0.8 * aSeed.w);
+        if (age < 0.0 || age > life) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+        // up: the plume's own rise, with a kick at birth that eases off (the key's strike);
+        // across: the curl of the noise field, which drifts with song time
+        vec3 p = aBirth.xyz;
+        float h = age / ${CURL_STEPS}.0, kick = 1.5 + 2.0 * fract(aSeed.w * 7.31);
+        for (int i = 0; i < ${CURL_STEPS}; i++) {
+          float tau = (float(i) + 0.5) * h;
+          vec3 v = curlNoise(p * uScaleN + vec3(aSeed.w * 13.0, -(aBirth.w + tau) * uEvolve, 0.0)) * uStrength;
+          v *= smoothstep(0.0, 0.35, tau);                       // straight up out of the key, then swirling
+          v.y += uRise * (1.0 + kick * exp(-tau * 4.0));
+          p += v * h;
+        }
+        float k = age / life;
+        vA = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.45, 1.0, k));
+        vC = mix(vec3(1.0), aSeed.rgb, smoothstep(0.0, 0.25, k));   // white-hot at the key, its hand's colour as it rises
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(uScale * 0.55 * uSize * (1.0 - 0.5 * k) * (0.6 + 0.8 * fract(aSeed.w * 3.7)) / -mv.z, 1.0, 14.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uBright; varying vec3 vC; varying float vA;
+      void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
+        float s = 1.0 - d * 2.0; gl_FragColor = vec4(vC * (1.2 + 1.8 * s) * uBright, s * s * vA); }`,
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+  })
+  const points = new THREE.Points(geo, material)
+  points.frustumCulled = false; points.renderOrder = 7
+  return {
+    points, material,
+    /** the particles alive at song time t: a burst at each onset and a stream while it is held */
+    update(notes, t, viewportH, { colorOf, keyX, y, z, opts } = {}) {
+      material.uniforms.uT.value = t; material.uniforms.uScale.value = viewportH
+      let n = 0
+      if (notes?.length) {
+        const life = opts.curlLife * 1.4, burst = opts.curlBurst, rate = opts.curlStream
+        let lo = 0, hi = notes.length
+        while (lo < hi) { const m = (lo + hi) >> 1; notes[m].time < t - life - 8 ? lo = m + 1 : hi = m }
+        const add = (i, j, tb, x, c) => {
+          if (n >= CURL_MAX || t - tb > life || tb > t) return
+          const hh = hash(i * 977 + j, 9)
+          aBirth[n * 4] = x + (hash(i * 977 + j, 10) - 0.5) * 1.8; aBirth[n * 4 + 1] = y; aBirth[n * 4 + 2] = z - hash(i * 977 + j, 11) * 1.5; aBirth[n * 4 + 3] = tb
+          aSeed[n * 4] = c.r; aSeed[n * 4 + 1] = c.g; aSeed[n * 4 + 2] = c.b; aSeed[n * 4 + 3] = hh
+          n++
+        }
+        for (let i = lo; i < notes.length && notes[i].time <= t && n < CURL_MAX; i++) {
+          const nt = notes[i], end = nt.time + Math.max(nt.duration, 0.06)
+          if (end < t - life) continue
+          const c = colorOf(i), x = keyX(nt.midi), vel = nt.velocity ?? 0.7
+          // the burst, spread over the first 60 ms of the note, louder notes more
+          const k = Math.round(burst * (0.35 + vel))
+          for (let j = 0; j < k; j++) add(i, j, nt.time + 0.06 * hash(i * 977 + j, 12), x, c)
+          // the stream while the key is held
+          if (rate > 0) {
+            const dt = 1 / rate, stop = Math.min(end, t)
+            for (let j = Math.max(1, Math.ceil((t - life - nt.time) / dt)); nt.time + j * dt < stop && n < CURL_MAX; j++) add(i, 1000 + j, nt.time + j * dt, x, c)
+          }
+        }
+      }
+      geo.setDrawRange(0, n)
+      bA.needsUpdate = sA.needsUpdate = true
+      return n
+    },
+  }
+}
+
 /**
  * piano: buildGrandPiano(), loadUprightPiano() or loadAfterglowPiano() (keyX, keys, root, bench);
  * DIM: the grand's dimensions; LOW..HIGH: the keyboard. colors: { R, L } css colours.
@@ -124,7 +268,11 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   const group = new THREE.Group()
   group.visible = false
   const handColor = { R: new THREE.Color(colors.R), L: new THREE.Color(colors.L) }
-  const opts = { dir: 'fall', labels: true }
+  const opts = {
+    dir: 'fall', labels: true, lookahead: LOOKAHEAD, width: 1, sparks: 1, halos: true, keyGlow: true,
+    // the curl-noise plume: particles rising from each key as it is pressed, and while it is held
+    curl: true, curlBurst: 24, curlStream: 12, curlLife: 2.2, curlRise: 38, curlStrength: 26, curlScale: 0.035, curlEvolve: 0.25, curlSize: 1, curlBright: 1,
+  }
 
   // glyph atlas: L R 1 2 3 4 5
   const atlas = (() => {
@@ -152,7 +300,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   const noteMat = new THREE.ShaderMaterial({
     uniforms: {
       uHit: { value: new THREE.Vector3(0, HIT_Y, HIT_Z) }, uAlong: { value: new THREE.Vector3(0, 0, -1) },
-      uLane: { value: LANE_LEN }, uAtlas: { value: atlas }, uGlyphs: { value: GLYPHS.length }, uLabels: { value: 1 },
+      uLane: { value: LANE_LEN }, uAtlas: { value: atlas }, uGlyphs: { value: GLYPHS.length }, uLabels: { value: 1 }, uGlow: { value: 1 }, uOpacity: { value: 1 },
     },
     vertexShader: /* glsl */`
       attribute vec4 aRect; attribute vec3 aCol; attribute vec4 aInfo;   // glyph, on, alpha, rising
@@ -168,7 +316,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */`
-      uniform sampler2D uAtlas; uniform float uGlyphs, uLane, uLabels;
+      uniform sampler2D uAtlas; uniform float uGlyphs, uLane, uLabels, uGlow, uOpacity;
       varying vec2 vLocal; varying vec2 vSize; varying vec3 vCol; varying vec4 vInfo; varying float vAlong;
       float rbox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
       void main() {
@@ -182,8 +330,8 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
         float isOn = vInfo.y, uRise = vInfo.w;
         // brighter toward the leading end: the key end when falling, the far end when rising
         float lead = mix(1.0 - vLocal.y / max(vSize.y, 1.0), vLocal.y / max(vSize.y, 1.0), uRise);
-        vec3 col = vCol * (0.85 + 0.35 * lead) * (1.0 + isOn * 1.6);
-        col += vCol * edge * 0.9 + vec3(1.0) * edge * 0.15;
+        vec3 col = vCol * (0.85 + 0.35 * lead) * (1.0 + isOn * 1.6) * uGlow;
+        col += (vCol * edge * 0.9 + vec3(1.0) * edge * 0.15) * uGlow;
         // label in a dark disc at the leading end
         if (uLabels > 0.5 && vInfo.x >= 0.0 && vSize.y > vSize.x * 1.05) {
           vec2 lc = vec2(0.0, mix(vSize.x * 0.5, vSize.y - vSize.x * 0.5, uRise));
@@ -196,7 +344,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
           col = mix(col, vec3(1.0), glyph);
         }
         float fade = 1.0 - smoothstep(uLane * 0.8, uLane, vAlong);
-        gl_FragColor = vec4(col, a * fade * vInfo.z);
+        gl_FragColor = vec4(col, a * fade * vInfo.z * uOpacity);
       }`,
     transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
   })
@@ -211,6 +359,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   group.add(pivot)
   // a dark bed under the lane, and faint octave lines on it
   const bed = new THREE.Mesh(new THREE.PlaneGeometry(132, LANE_LEN), new THREE.MeshBasicMaterial({ color: 0x050505, transparent: true, opacity: 0.88, depthWrite: false, side: THREE.DoubleSide }))
+  bed.name = 'lesson-bed'
   bed.rotation.x = -Math.PI / 2; bed.position.set(0, -0.4, -LANE_LEN / 2 - 0.2); bed.renderOrder = 4
   pivot.add(bed)
   const lines = (() => {
@@ -243,7 +392,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   }
   // sparks from where notes land: each burst is a function of the time since
   // it started (hashed by the note), so any frame can be drawn alone
-  const SPARK_N = 8, SPARK_LIFE = 0.9, MAX_SPARKS = 1200
+  const SPARK_N = 8, SPARK_LIFE = 0.9, MAX_SPARKS = 4000
   const sPos = new Float32Array(MAX_SPARKS * 3), sCol = new Float32Array(MAX_SPARKS * 3), sLife = new Float32Array(MAX_SPARKS)
   const sGeo = new THREE.BufferGeometry()
   sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage))
@@ -262,9 +411,11 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   const sparks = new THREE.Points(sGeo, sMat)
   sparks.frustumCulled = false; sparks.renderOrder = 7
   group.add(sparks)
+  const plume = createCurlPlume()
+  group.add(plume.points)
   // what is drawn over her and what she hides: off, the lane draws over everything (the
   // lesson cameras, where her arms come in from below); on, the scene's depth hides it
-  const depthMats = [noteMat, sMat, lines.material, hitBar.material, ...[...halos.values()].map(s => s.material)]
+  const depthMats = [noteMat, sMat, plume.material, lines.material, hitBar.material, ...[...halos.values()].map(s => s.material)]
 
   const _c = new THREE.Color(), hidden = [], glowSaved = []
   let notes = [], hands = null
@@ -278,10 +429,26 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
     setNotes(ns, hf) { notes = ns || []; hands = hf || null },
     setColors({ R, L }) { if (R) handColor.R.set(R); if (L) handColor.L.set(L) },
     /** dir: one of LESSON_DIRS; labels: the hand or finger in each note */
-    setOptions({ dir, labels } = {}) {
-      if (dir) opts.dir = dir
-      if (labels != null) { opts.labels = !!labels; noteMat.uniforms.uLabels.value = labels ? 1 : 0 }
+    setOptions(o = {}) {
+      for (const k of Object.keys(o)) if (o[k] != null && k in opts) opts[k] = o[k]
+      noteMat.uniforms.uLabels.value = opts.labels ? 1 : 0
+      if (o.glow != null) noteMat.uniforms.uGlow.value = +o.glow
+      if (o.noteOpacity != null) noteMat.uniforms.uOpacity.value = +o.noteOpacity
+      // the background under the lane: grey (a coloured bed of any opacity) or clear (none)
+      if (o.bg != null) bed.visible = o.bg !== 'clear'
+      if (o.bgColor) bed.material.color.set(o.bgColor)
+      if (o.bgAlpha != null) bed.material.opacity = +o.bgAlpha
+      if (o.lines != null) lines.visible = !!o.lines
+      if (o.hitLine != null) hitBar.visible = !!o.hitLine
+      plume.material.uniforms.uStrength.value = opts.curlStrength
+      plume.material.uniforms.uScaleN.value = opts.curlScale
+      plume.material.uniforms.uRise.value = opts.curlRise
+      plume.material.uniforms.uEvolve.value = opts.curlEvolve
+      plume.material.uniforms.uLife.value = opts.curlLife
+      plume.material.uniforms.uSize.value = opts.curlSize
+      plume.material.uniforms.uBright.value = opts.curlBright
     },
+    opts,
     /** the lane's rise behind the keys, degrees (0 flat, #030's First Person 62) */
     setTilt(deg) {
       const a = deg * Math.PI / 180
@@ -328,11 +495,11 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
       let n = 0, ns = 0
       const on = new Map()
       layoutLane(notes, t, opts.dir, {
-        sparkLife: SPARK_LIFE,
+        sparkLife: SPARK_LIFE, lookahead: opts.lookahead,
         put(i, d0, d1, o) {
           if (n >= MAX_NOTES) return
           const nt = notes[i], c = colorOf(i)
-          aRect.setXYZW(n, piano.keyX(nt.midi), (BLACK.has(nt.midi % 12) ? 1.35 : 2.1) * (o.width || 1), d0, d1)
+          aRect.setXYZW(n, piano.keyX(nt.midi), (BLACK.has(nt.midi % 12) ? 1.35 : 2.1) * (o.width || 1) * opts.width, d0, d1)
           aCol.setXYZ(n, c.r, c.g, c.b)
           const f = hands?.[i]?.[1], glyph = f ? 1 + f : (handOf(i) === 'L' ? 0 : 1)
           aInfo.setXYZW(n, o.glyph ? glyph : -1, o.on ? 1 : 0, o.alpha, o.rising ? 1 : 0)
@@ -340,7 +507,8 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
         },
         spark(i, t0, vel) {
           const nt = notes[i], c = colorOf(i), age = t - t0
-          const k = Math.max(3, Math.round(SPARK_N * (0.4 + vel)))
+          if (opts.sparks <= 0) return
+          const k = Math.max(1, Math.round(SPARK_N * (0.4 + vel) * opts.sparks))
           // (a landing's sparks hash apart from the onset's)
           const seed = i * 13 + (t0 > nt.time + nt.duration ? 7919 : 0)
           for (let j = 0; j < k && ns < MAX_SPARKS; j++) {
@@ -367,11 +535,12 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
       sGeo.setDrawRange(0, Math.max(1, ns))
       sGeo.attributes.position.needsUpdate = sGeo.attributes.life.needsUpdate = sGeo.attributes.color.needsUpdate = true
       for (const [m, s] of halos) {
-        const c = on.get(m)
+        const c = opts.halos && on.get(m)
         if (c) s.material.color.copy(c)
         s.material.opacity = c ? 0.85 : 0
         s.visible = !!c
       }
+      api.particles = opts.curl ? plume.update(notes, t, viewportH, { colorOf, keyX: piano.keyX, y: HIT_Y + 0.5, z: HIT_Z - 0.5, opts }) : plume.update(null, t, viewportH)
       api.on = on
       api.count = n
       return n
@@ -384,7 +553,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
       for (const m of depthMats) m.depthTest = depth
       group.visible = true
       glowSaved.length = 0
-      for (const [m, c] of api.on || []) {
+      for (const [m, c] of opts.keyGlow ? api.on || [] : []) {
         const k = piano.keys.get(m); if (!k?.top?.emissive) continue
         glowSaved.push([k.top, k.top.emissive.getHex(), k.top.emissiveIntensity])
         k.top.emissive.copy(_c.copy(c)); k.top.emissiveIntensity = k.black ? 1.4 : 0.9
@@ -411,18 +580,55 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
 export function lessonSection({ available = true } = {}) {
   return {
     id: 'lesson', label: 'Lesson', when: () => available, items: [
-      { key: 'lesson', el: null, type: 'bool', default: false, url: 'lesson', label: 'Lesson mode',
-        title: "#030's lesson mode: notes in each hand's colour travel down a lane onto the keys she plays, with the finger numbers on them, lit keys and sparks" },
+      // (the main menu's checkbox, where the page has one: #032 and pathtrace/shell.js put it in the Camera menu)
+      { key: 'lesson', el: 'lessonOn', type: 'bool', default: false, url: 'lesson', label: 'Lesson mode',
+        title: "#030's lesson mode: notes in each hand's colour travel down a lane onto the keys she plays, with the finger numbers on them, lit keys and particles" },
       { key: 'lessonCam', el: null, type: 'select', default: 'first', url: 'lcam', label: 'Camera', options: LESSON_CAMS,
         title: "First person: just in front of her face, as she sees the keys, the lane standing up behind them. From above: high over the keys, the lane flat. The page's camera: the director or the view chosen, the lane drawn behind her" },
       { key: 'lessonDir', el: null, type: 'select', default: 'fall', url: 'ldir', label: 'Notes', options: LESSON_DIRS,
         title: 'Falling: notes travel toward the keys and land when they sound. Rising: notes grow out of the key as it is played and float away. Both: falling notes, and a faint copy rises from the key once played. Phased: the direction flips every few seconds of the song. Random: each note picks a direction. Fountain: a note rises from its key as it is played, slows, and falls back onto the same key' },
       { key: 'lessonTilt', el: null, type: 'range', min: 0, max: 90, step: 1, default: tiltOf('first'), base: s => tiltOf(s.lessonCam), url: 'ltilt', label: 'Lane tilt', format: v => `${Math.round(v)}°`,
         title: "How far the lane rises behind the keys, about the line where the notes land: 0° flat on the piano, 62° nearly upright (#030's First Person), 90° a wall. Picking a camera sets its own angle" },
+      { key: 'lessonAhead', el: null, type: 'range', min: 1, max: 6, step: 0.1, default: LOOKAHEAD, url: 'lahead', label: 'Seconds shown', format: v => `${(+v).toFixed(1)} s`,
+        title: 'How far ahead the lane shows the notes: fewer seconds, faster notes' },
       { key: 'lessonLabels', el: null, type: 'bool', default: true, url: 'llabels', label: 'Finger numbers', title: 'The finger (1 to 5) in a disc at the leading end of each note, or L / R where the fingering has none' },
       { key: 'lessonBare', el: null, type: 'bool', default: true, url: 'lbare', label: 'Keyboard only', title: "The piano's case hidden, as #030's lesson mode: the keys, her and the lane" },
+      { key: 'lessonBg', el: null, type: 'select', default: 'grey', url: 'lbg', label: 'Background', options: [['grey', 'Grey bed under the lane'], ['clear', 'Transparent (the stage shows through)']],
+        title: 'Under the notes: a bed of its own colour and opacity, or nothing, so the stage, the lid and the hall show between them' },
+      { key: 'lessonBgColor', el: null, type: 'color', default: '#050505', url: 'lbgcol', label: 'Bed colour', when: s => s.lessonBg !== 'clear' },
+      { key: 'lessonBgAlpha', el: null, type: 'range', min: 0, max: 1, step: 0.01, default: 0.88, url: 'lbga', label: 'Bed opacity', when: s => s.lessonBg !== 'clear', format: v => `${Math.round(v * 100)} %` },
+      { key: 'lessonLines', el: null, type: 'bool', default: true, url: 'llines', label: 'Octave lines', title: 'A faint line on the lane at each C' },
+      { key: 'lessonHit', el: null, type: 'bool', default: true, url: 'lhit', label: 'Hit line', title: 'The glowing bar where the notes land' },
+      { key: 'lessonWidth', el: null, type: 'range', min: 0.4, max: 1.6, step: 0.05, default: 1, url: 'lwidth', label: 'Note width', format: v => `${(+v).toFixed(2)}x` },
+      { key: 'lessonGlow', el: null, type: 'range', min: 0.3, max: 2.5, step: 0.05, default: 1, url: 'lglow', label: 'Note brightness', format: v => `${(+v).toFixed(2)}x`, title: 'How bright the notes are (with Bloom on, the brighter they glow)' },
+      { key: 'lessonNoteAlpha', el: null, type: 'range', min: 0.1, max: 1, step: 0.01, default: 1, url: 'lnalpha', label: 'Note opacity', format: v => `${Math.round(v * 100)} %` },
+      { key: 'lessonKeyGlow', el: null, type: 'bool', default: true, url: 'lkeys', label: 'Lit keys', title: "The keys she holds lit in their hand's colour" },
+      { key: 'lessonHalos', el: null, type: 'bool', default: true, url: 'lhalo', label: 'Halos', title: 'A glow on the hit line over each sounding key' },
       { key: 'lessonRH', el: null, type: 'color', default: LESSON_COLORS.R, url: 'lrh', label: 'Right hand' },
       { key: 'lessonLH', el: null, type: 'color', default: LESSON_COLORS.L, url: 'llh', label: 'Left hand' },
+    ],
+  }
+}
+
+/** The particles: #030's sparks, and a plume of curl noise rising from each key she presses. */
+export function lessonFxSection({ available = true } = {}) {
+  const on = s => s.lessonCurl
+  const x2 = v => `${(+v).toFixed(2)}x`
+  return {
+    id: 'lessonFx', label: 'Lesson particles', when: () => available, items: [
+      { key: 'lessonSparks', el: null, type: 'range', min: 0, max: 4, step: 0.05, default: 1, url: 'lsparks', label: 'Sparks', format: x2,
+        title: "#030's sparks from where a note lands, thrown up and falling back: how many (0: none)" },
+      { key: 'lessonCurl', el: null, type: 'bool', default: true, url: 'lcurl', label: 'Curl plume',
+        title: "Particles rising straight up from each key as it is pressed, swirled by curl noise (the curl of a noise field, so they swirl without bunching); white at the key, its hand's colour as they rise" },
+      { key: 'lessonCurlBurst', el: null, type: 'range', min: 0, max: 120, step: 1, default: 24, url: 'lcburst', label: 'Burst', when: on, title: 'Particles at each key stroke (louder notes more)' },
+      { key: 'lessonCurlStream', el: null, type: 'range', min: 0, max: 80, step: 1, default: 12, url: 'lcstream', label: 'Stream', when: on, format: v => `${v}/s`, title: 'Particles a second while a key is held' },
+      { key: 'lessonCurlRise', el: null, type: 'range', min: 0, max: 150, step: 1, default: 38, url: 'lcrise', label: 'Rise speed', when: on, format: v => `${v} cm/s` },
+      { key: 'lessonCurlStrength', el: null, type: 'range', min: 0, max: 120, step: 1, default: 26, url: 'lcstr', label: 'Curl strength', when: on, format: v => `${v} cm/s`, title: 'How hard the noise swirls them: 0 rises in straight lines' },
+      { key: 'lessonCurlScale', el: null, type: 'range', min: 0.005, max: 0.2, step: 0.001, default: 0.035, url: 'lcscale', label: 'Curl scale', when: on, format: v => `${Math.round(1 / v)} cm eddies`, title: 'The size of the eddies: smaller values, larger swirls' },
+      { key: 'lessonCurlEvolve', el: null, type: 'range', min: 0, max: 2, step: 0.01, default: 0.25, url: 'lcevolve', label: 'Turbulence drift', when: on, format: x2, title: 'How fast the eddies change over the song (0: a still field, every plume follows the same paths)' },
+      { key: 'lessonCurlLife', el: null, type: 'range', min: 0.3, max: 6, step: 0.1, default: 2.2, url: 'lclife', label: 'Lifetime', when: on, format: v => `${(+v).toFixed(1)} s` },
+      { key: 'lessonCurlSize', el: null, type: 'range', min: 0.2, max: 4, step: 0.05, default: 1, url: 'lcsize', label: 'Size', when: on, format: x2 },
+      { key: 'lessonCurlBright', el: null, type: 'range', min: 0.1, max: 3, step: 0.05, default: 1, url: 'lcbright', label: 'Brightness', when: on, format: x2 },
     ],
   }
 }
@@ -443,13 +649,22 @@ export function lessonSection({ available = true } = {}) {
  */
 export function createLessonMode(settings, lesson, { camera, bokeh = null, available = true } = {}) {
   if (!settings.item('lesson')) settings.add(lessonSection({ available }))
+  if (!settings.item('lessonCurl')) settings.add(lessonFxSection({ available }))
   const S = settings
+  const keys = [...lessonSection().items, ...lessonFxSection().items].map(it => it.key)
   const apply = () => {
-    lesson.setOptions({ dir: S.get('lessonDir'), labels: S.get('lessonLabels') })
+    lesson.setOptions({
+      dir: S.get('lessonDir'), labels: S.get('lessonLabels'), lookahead: +S.get('lessonAhead'),
+      bg: S.get('lessonBg'), bgColor: S.get('lessonBgColor'), bgAlpha: +S.get('lessonBgAlpha'), lines: S.get('lessonLines'), hitLine: S.get('lessonHit'),
+      width: +S.get('lessonWidth'), glow: +S.get('lessonGlow'), noteOpacity: +S.get('lessonNoteAlpha'), keyGlow: S.get('lessonKeyGlow'), halos: S.get('lessonHalos'),
+      sparks: +S.get('lessonSparks'), curl: S.get('lessonCurl'), curlBurst: +S.get('lessonCurlBurst'), curlStream: +S.get('lessonCurlStream'),
+      curlRise: +S.get('lessonCurlRise'), curlStrength: +S.get('lessonCurlStrength'), curlScale: +S.get('lessonCurlScale'), curlEvolve: +S.get('lessonCurlEvolve'),
+      curlLife: +S.get('lessonCurlLife'), curlSize: +S.get('lessonCurlSize'), curlBright: +S.get('lessonCurlBright'),
+    })
     lesson.setColors({ R: S.get('lessonRH'), L: S.get('lessonLH') })
   }
   apply()
-  for (const k of ['lessonDir', 'lessonLabels', 'lessonRH', 'lessonLH']) S.subscribe(k, apply)
+  for (const k of keys) if (k !== 'lesson' && k !== 'lessonCam' && k !== 'lessonTilt' && k !== 'lessonBare') S.subscribe(k, apply)
   // a camera brings its own tilt (the slider changes it after)
   S.subscribe('lessonCam', v => S.set('lessonTilt', tiltOf(v)))
   const saved = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0, bokeh: false, moved: false }

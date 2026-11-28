@@ -4,7 +4,7 @@
 import { test, expect, mock } from 'bun:test'
 const shim = await import('./three-shim.mjs')
 mock.module('three', () => shim)
-const { layoutLane, lessonSection, tiltOf, LESSON_DIRS, LANE_LEN, LOOKAHEAD } = await import('../lesson.js')
+const { layoutLane, lessonSection, lessonFxSection, tiltOf, LESSON_DIRS, LANE_LEN, LOOKAHEAD } = await import('../lesson.js')
 
 const speed = LANE_LEN / LOOKAHEAD
 const run = (notes, t, dir) => {
@@ -76,9 +76,27 @@ test('the Lesson section: off by default, each item kept in the link, the tilt f
   const sec = lessonSection()
   const by = Object.fromEntries(sec.items.map(it => [it.key, it]))
   expect(by.lesson.default).toBe(false); expect(by.lesson.url).toBe('lesson')
-  expect(sec.items.every(it => it.el === null && it.url)).toBe(true)
+  expect(sec.items.every(it => it.url && (it.el === null || it.key === 'lesson'))).toBe(true)
+  expect(by.lesson.el).toBe('lessonOn')   // the main menu's checkbox
+  expect(by.lessonBg.options.map(o => o[0])).toEqual(['grey', 'clear'])
+  expect(by.lessonBgAlpha.when({ lessonBg: 'clear' })).toBe(false)
   expect(by.lessonTilt.base({ lessonCam: 'top' })).toBe(0)
   expect(by.lessonTilt.base({ lessonCam: 'first' })).toBe(62)
   expect(tiltOf('page')).toBe(55)
   expect(lessonSection({ available: false }).when()).toBe(false)
+})
+
+test('the particles section: curl plume on by default, its controls shown only with it, every key its own link key', () => {
+  const sec = lessonFxSection(), urls = [...lessonSection().items, ...sec.items].map(it => it.url)
+  expect(new Set(urls).size).toBe(urls.length)
+  const by = Object.fromEntries(sec.items.map(it => [it.key, it]))
+  expect(by.lessonCurl.default).toBe(true)
+  expect(by.lessonCurlStrength.when({ lessonCurl: false })).toBe(false)
+  expect(by.lessonCurlScale.format(0.04)).toBe('25 cm eddies')
+})
+
+test('seconds shown: a shorter lookahead moves the notes faster', () => {
+  const at = la => { const b = []; layoutLane([note(2, 0.5)], 1, 'fall', { put: (i, d0) => b.push(d0), lookahead: la }); return b[0] }
+  expect(at(2.6)).toBeCloseTo(LANE_LEN / 2.6, 6)
+  expect(at(1.3)).toBeCloseTo(LANE_LEN / 1.3, 6)
 })
