@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { analyzeProjectionSections, LIGHTING_PRESETS, PROJECTION_STYLES, projectionSectionAt, STAGE_PRESETS } from '../stage-presets.js'
 
-const expectedStages = ['stage', 'studio', 'candle', 'water', 'projection']
+const expectedStages = ['stage', 'studio', 'cove', 'candle', 'water', 'projection']
 const expectedLighting = ['concert', 'studio', 'candle', 'blueHour', 'projection']
 
 test('stage catalog includes both prototypes and stable original keys', () => {

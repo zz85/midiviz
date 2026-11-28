@@ -19,7 +19,8 @@
   <script type="importmap">
     { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+      "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/index.js"
     } }
   </script>
   <style>
@@ -164,8 +165,9 @@
     <div class="field"><label>Main Light Intensity</label><input type="range" id="light" min="0" max="2" step="0.01" value="1"></div>
     <div class="field"><label>Exposure</label><input type="range" id="exposure" min="0.3" max="2.5" step="0.01" value="1"></div>
     <div class="sect">Stage and piano</div>
-    <div class="field"><label>Stage</label><select id="scene"><option value="stage">Black stage (spotlight)</option><option value="studio">Photo studio</option><option value="candle">Candlelit chamber</option><option value="water">Blue-hour water</option><option value="projection">Projection cyclorama</option></select></div>
+    <div class="field"><label>Stage</label><select id="scene"><option value="stage">Black stage (spotlight)</option><option value="studio">Photo studio</option><option value="cove">Photo studio, baked cove</option><option value="candle">Candlelit chamber</option><option value="water">Blue-hour water</option><option value="projection">Projection cyclorama</option></select></div>
     <div class="field" title="Automatic uses the stage's recommended rig; an override lets one environment be tested under another rig"><label>Lighting</label><select id="lighting"><option value="auto">Automatic for the stage</option><option value="concert">Classical gold</option><option value="studio">Soft studio</option><option value="candle">Candle glow</option><option value="blueHour">Overcast blue hour</option><option value="projection">Projection neutral</option></select></div>
+    <label class="chk" id="bakeRow" title="The cove's light bounced off its floor and wall, and the piano's soft shadow in the studio's light, baked per vertex when the stage loads, and the cove's light on the piano through a grid of probes (concertstage/radiosity.js)"><input type="checkbox" id="bake" checked>Baked bounce light</label>
     <div id="projectionControls">
       <div class="field"><label>Projection style</label><select id="projectionStyle"><option value="auto">Automatic by section</option><option value="aurora">Aurora and rings</option><option value="constellation">Constellations</option><option value="score">Flowing score</option><option value="geometry">Geometric pulse</option></select></div>
       <label class="chk" title="Detect broad changes in energy, note density, register and phrase gaps; automatic style and palette changes happen at those boundaries"><input type="checkbox" id="projectionSections" checked>Follow musical sections</label>
@@ -260,6 +262,7 @@
     import { buildAvatarHands } from './concertstage/avatar-hands.js'
     import { buildAvatarBody } from './concertstage/avatar-body.js'
     import { installAcoustics, offlineHall, acousticParams, rt60Of, ROOMS, SEATS } from './concertstage/acoustics.js'
+    import { MeshBVH } from 'three-mesh-bvh'
     import { createStagePresetSystem, STAGE_PRESETS, LIGHTING_PRESETS, PROJECTION_STYLES, analyzeProjectionSections, projectionSectionAt } from './concertstage/stage-presets.js'
 
     const $ = id => document.getElementById(id)
@@ -427,13 +430,15 @@
     // Environment, props and light roles are independent. A stage recommends a
     // rig, while Lighting can override it for look development and shared links.
     const stageSystem = createStagePresetSystem({
-      THREE, Water, Sky, scene, renderer, piano,
+      THREE, Water, Sky, MeshBVH, scene, renderer, piano,
       lights: { key: spot, back, fill: keyFill, lid: lidLight },
       floor, contactShadow: blob, lowQuality: LOWQ,
+      baked: params.get('bake') !== '0', status: (msg, err, ms) => setStatus(msg, err, ms),
     })
     function setScene(name) {
       const active = stageSystem.setStage(name)
       document.body.classList.toggle('projection-stage', active === 'projection')
+      $('bakeRow').style.display = active === 'cove' ? '' : 'none'
       return active
     }
     function setLighting(name) { return stageSystem.setLighting(name) }
@@ -447,6 +452,8 @@
       dust.visible = mode !== 'lesson' && stageSystem.allowsDust
     }
     $('lighting').onchange = () => setLighting($('lighting').value)
+    $('bake').checked = params.get('bake') !== '0'
+    $('bake').onchange = () => stageSystem.setBaked($('bake').checked)
     $('projectionStyle').onchange = () => stageSystem.setProjectionStyle($('projectionStyle').value)
     $('projectionSections').onchange = () => stageSystem.setProjectionSections($('projectionSections').checked)
     stageSystem.setProjectionStyle(PROJECTION_STYLES[params.get('pstyle')] ? params.get('pstyle') : 'auto')
@@ -1705,7 +1712,7 @@
     // written, so links stay short.
     const SHARED = [
       // [param, element id, kind, default for selects]
-      ['scene', 'scene', 'val', 'stage'], ['lighting', 'lighting', 'val', 'auto'], ['pstyle', 'projectionStyle', 'val', 'auto'], ['psections', 'projectionSections', 'chk'], ['finish', 'finish', 'val', 'ebony'], ['lid', 'lid', 'val', 'full'],
+      ['scene', 'scene', 'val', 'stage'], ['lighting', 'lighting', 'val', 'auto'], ['pstyle', 'projectionStyle', 'val', 'auto'], ['psections', 'projectionSections', 'chk'], ['bake', 'bake', 'chk'], ['finish', 'finish', 'val', 'ebony'], ['lid', 'lid', 'val', 'full'],
       ['desk', 'desk', 'chk'], ['bench', 'bench', 'chk'], ['mirror', 'mirror', 'chk', !!piano.mirror], ['hands', 'hands', 'chk'], ['body', 'body', 'chk'],
       ['rh', 'rhColor', 'color'], ['lh', 'lhColor', 'color'], ['glow', 'glowConcert', 'chk'], ['labels', 'labels', 'chk'], ['dir', 'noteDir', 'val', 'fall'],
       ['light', 'light', 'num'], ['ex', 'exposure', 'num'], ['sync', 'tourSync', 'chk'], ['glance', 'lookHands', 'chk'],

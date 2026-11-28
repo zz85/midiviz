@@ -1,6 +1,7 @@
 // Reusable visual stage presets for #030. A preset owns the visible environment
 // and recommends a light rig; the user may override the rig independently.
 // Everything is procedural so shared links and offline video exports are stable.
+import { studioCove } from './studio-cove.js'
 
 export const PROJECTION_STYLES = {
   auto: { label: 'Automatic by section', uniform: null },
@@ -110,6 +111,15 @@ export const STAGE_PRESETS = {
   studio: {
     label: 'Photo studio', lighting: 'studio', environment: 'studio', environmentIntensity: 0.9, dust: false,
     background: 0x0b0b0b, floor: { visible: true, color: 0x777777 },
+    shots: {
+      establish: { pos: [390, 230, 455], target: [0, 82, -75], fov: 40, dof: 0.2 },
+      venue: { pos: [-430, 265, 525], target: [0, 95, -105], fov: 44, dof: 0.12 },
+    },
+  },
+  cove: {
+    // the photo studio with a seamless cove, lit by vertex radiosity baked at load (concertstage/studio-cove.js)
+    label: 'Photo studio, baked cove', lighting: 'studio', environment: 'studio', environmentIntensity: 0.9, dust: false,
+    background: 0x0b0b0b, floor: { visible: false, color: 0x777777 }, props: 'cove',
     shots: {
       establish: { pos: [390, 230, 455], target: [0, 82, -75], fov: 40, dof: 0.2 },
       venue: { pos: [-430, 265, 525], target: [0, 95, -105], fov: 44, dof: 0.12 },
@@ -774,7 +784,7 @@ function projectionCyclorama(THREE, lowQuality) {
   }
 }
 
-export function createStagePresetSystem({ THREE, Water, Sky, scene, renderer, piano, lights, floor, contactShadow, lowQuality = false }) {
+export function createStagePresetSystem({ THREE, Water, Sky, MeshBVH = null, scene, renderer, piano, lights, floor, contactShadow, lowQuality = false, baked = true, status = () => {} }) {
   const pmrem = new THREE.PMREMGenerator(renderer)
   const buildEnvironment = environmentBuilders(THREE, pmrem)
   const environments = new Map(), backgrounds = new Map(), props = new Map()
@@ -783,8 +793,8 @@ export function createStagePresetSystem({ THREE, Water, Sky, scene, renderer, pi
   const obtainProps = name => {
     if (!name) return null
     if (!props.has(name)) {
-      const factories = { candle: candleChamber, water: blueHourWater, projection: projectionCyclorama }
-      const value = factories[name]?.(THREE, lowQuality, { Water, Sky, piano, renderer, scene })
+      const factories = { candle: candleChamber, water: blueHourWater, projection: projectionCyclorama, cove: studioCove }
+      const value = factories[name]?.(THREE, lowQuality, { Water, Sky, piano, renderer, scene, MeshBVH, lights, baked, status })
       if (!value) return null
       value.root.visible = false; scene.add(value.root); props.set(name, value)
     }
@@ -809,8 +819,9 @@ export function createStagePresetSystem({ THREE, Water, Sky, scene, renderer, pi
   const refreshVisibility = () => {
     const stage = STAGE_PRESETS[activeName]
     floor.visible = !lessonMode && stage.floor.visible
-    contactShadow.visible = !lessonMode
+    contactShadow.visible = !lessonMode && !props.get(stage.props)?.hidesContactShadow
     for (const value of props.values()) value.root.visible = !lessonMode && value === props.get(stage.props)
+    props.get('cove')?.setActive(!lessonMode && stage.props === 'cove')
   }
   const setStage = name => {
     activeName = STAGE_PRESETS[name] ? name : 'stage'
@@ -831,7 +842,14 @@ export function createStagePresetSystem({ THREE, Water, Sky, scene, renderer, pi
     setLighting(name) { lightingChoice = name === 'auto' || LIGHTING_PRESETS[name] ? name : 'auto'; return applyLighting(Number(document.getElementById('light')?.value || 1)) },
     applyLighting,
     setLessonMode(value) { lessonMode = !!value; refreshVisibility() },
-    update(dt, time, signal) { const preset = STAGE_PRESETS[activeName], value = props.get(preset.props); if (!lessonMode) value?.update?.(dt, time, { ...signal, style: projectionStyle, sectionsEnabled: projectionSections }) },
+    update(dt, time, signal) {
+      const preset = STAGE_PRESETS[activeName], value = props.get(preset.props)
+      if (!lessonMode) value?.update?.(dt, time, { ...signal, style: projectionStyle, sectionsEnabled: projectionSections })
+      if (value && 'hidesContactShadow' in value) contactShadow.visible = !lessonMode && !value.hidesContactShadow
+    },
+    // the cove's baked bounce and occlusion, on or off (to compare)
+    setBaked(on) { baked = !!on; props.get('cove')?.setEnabled(baked); refreshVisibility(); return baked },
+    get cove() { return props.get('cove') || null },
     setProjectionStyle(name) { projectionStyle = PROJECTION_STYLES[name] ? name : 'auto'; return projectionStyle },
     setProjectionSections(value) { projectionSections = !!value; return projectionSections },
     get projectionStyle() { return projectionStyle },
