@@ -786,7 +786,7 @@ export async function boot(plug = {}) {
     // placed from the spot's angle around its subject where it rests
     let applyFrameViews = () => {}, shortFrame = false, stacked = false, director2 = null, dirSource = null   // (shortFrame: the 9:16 camera plan of a Short, preview or export)
     {
-      const REST = { hands: [0, 79, 10], head: [0, 124, 27], figure: [0, 101, 21], piano: [0, 90, -70], feet: [0, 12, 18], hammers: [0, 85, -36.5], pedals: [0, 7, -2] }
+      const REST = { hands: [0, 79, 10], left: [-18, 79, 10], right: [18, 79, 10], head: [0, 124, 27], figure: [0, 101, 21], piano: [0, 90, -70], feet: [0, 12, 18], hammers: [0, 85, -36.5], pedals: [0, 7, -2] }
       const spotView = sp => {
         const t = REST[sp.subj].map((v, i) => v + (sp.aim?.[i] ?? 0)), az = sp.az * Math.PI / 180, el = sp.el * Math.PI / 180
         return { pos: [t[0] + Math.sin(az) * Math.cos(el) * sp.dist, t[1] + Math.sin(el) * sp.dist, t[2] + Math.cos(az) * Math.cos(el) * sp.dist], target: [...t], fov: sp.fov, orbitMax: sp.orbitMax, minDist: sp.minDist }
