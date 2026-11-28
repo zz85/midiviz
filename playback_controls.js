@@ -168,6 +168,7 @@ class PlaybackControls {
     { value: 'midis/rac_op33_8.mid', label: 'Rachmaninoff - Etude-Tableau Op.33 No.8' },
     { value: 'midis/ravel_m65_prelude.mid', label: 'Ravel - Prelude in A minor M.65 (Quiet Discoveries)' },
     { value: 'midis/tchai_pletnev_nutcracker_andante.mid', label: 'Tchaikovsky / Pletnev - Andante maestoso (Nutcracker Concert Suite)' },
+    { value: 'midis/tchai_nutcracker_pas_de_deux_yogore.mid', label: 'Tchaikovsky - Pas de deux, The Nutcracker Act 2 No.14 (seq. Yogore)' },
     { value: 'midis/tchai_op39_9_new_doll.mid', label: 'Tchaikovsky - The New Doll Op.39 No.9 (one-minute)' },
     { value: 'midis/tchai_op39_16_old_french_song.mid', label: 'Tchaikovsky - Old French Song Op.39 No.16 (Quiet Discoveries)' },
     { value: 'midis/tchai_op39_20_baba_yaga.mid', label: 'Tchaikovsky - Baba Yaga Op.39 No.20 (one-minute)' },
