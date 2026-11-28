@@ -73,9 +73,10 @@ const UNIFORMS_GLSL = /* glsl */`
 	uniform float uRvBand;     // seconds of noise in the edge
 	uniform int uRvKeepStaff;  // 1 = staff lines always shown
 	uniform float uRvFly;      // 0 = unplayed ink materialises, 1 = flies in from the right, 2 = swirls in along the curl field
-	uniform float uRvLeave;    // 0 = played ink blows away, 1 = flies out to the left, 2 = swirls out
+	uniform float uRvLeave;    // 0 = played ink blows away, 1 = flies out to the left, 2 = swirls out, 3 = flies out to the camera
 	uniform float uRvFrom;     // 1 = ink flies in from the camera
 	uniform vec3 uRvCam;       // camera position, score space
+	uniform float uRvCamFrac;  // share of the way to the camera a camera flight starts (or ends) at
 	uniform int uRvEase;       // fly / swirl tween: 0 linear, 1 ease in, 2 ease out, 3 ease in-out, 4 overshoot
 	uniform float uRvGroup;    // 1 = a note flies with its stem, beam, flag, accidentals and dots, as one unit
 	uniform float uRvFlyDur;   // seconds a piece of ink is in flight
@@ -170,7 +171,7 @@ const FLY_VS = /* glsl */`
 				if (v >= 1.0) { rvActive = true; rvScale = 0.0; return; } // gone
 				k = rvEaseP(v); arc = v;
 				rvScale = 1.0 - smoothstep(0.7, 1.0, v);
-				swirl = uRvLeave > 1.5; dir = -1.0;
+				swirl = uRvLeave > 1.5 && uRvLeave < 2.5; cam = uRvLeave > 2.5; dir = -1.0;
 			}
 		}
 		if (!any) return;
@@ -204,7 +205,7 @@ const FLY_VS = /* glsl */`
 			// from the camera: start most of the way to it, a little to one side, and small,
 			// so perspective keeps it about its own size on screen; the path's own swirl or arc on top
 			vec3 toCam = uRvCam - rvPiv;
-			float f = 0.72 * clamp(k, 0.0, 1.1);
+			float f = uRvCamFrac * clamp(k, 0.0, 1.1);
 			vec3 side = normalize(cross(toCam, vec3(0.0, 0.0, 1.0)) + vec3(1e-4));
 			off = toCam * f + side * (h1 - 0.5) * length(toCam) * 0.25 * k + off * 0.3;
 			rvScale *= 1.0 - f * 0.9;
@@ -536,7 +537,7 @@ const glyphKind = name => name.startsWith('notehead') ? 'head' : name.startsWith
 export class ScoreReveal {
 	constructor(stage) {
 		this.stage = stage
-		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc', ease: 'inout', leave: 'blow', origin: 'right' }
+		this.opts = { mode: 'reveal', style: 'dandelion', lead: 0, hold: 0.6, band: 0.36, density: 1, glow: 1, keepStaves: false, arrive: 'appear', flyDur: 1.4, flyDist: 16, flyUnits: false, paper: 'solid', ink: 'theme', inkCustom: '#f2e6cc', ease: 'inout', leave: 'blow', origin: 'right', camFrac: 0.45 }
 		this.uniforms = {
 			uRvTex: { value: new THREE.DataTexture(new Float32Array([0]), 1, 1, THREE.RedFormat, THREE.FloatType) },
 			uRvRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -552,6 +553,7 @@ export class ScoreReveal {
 			uRvLeave: { value: 0 },
 			uRvFrom: { value: 0 },
 			uRvCam: { value: new THREE.Vector3() },
+			uRvCamFrac: { value: 0.45 },
 			uRvFlyDur: { value: 1.4 },
 			uRvFlyDist: { value: 16 },
 			uRvEdgeColor: { value: new THREE.Color(1.6, 0.9, 0.4) },
@@ -606,7 +608,8 @@ export class ScoreReveal {
 		U.uRvKeepStaff.value = o.keepStaves ? 1 : 0
 		U.uRvFly.value = o.arrive === 'fly' ? 1 : o.arrive === 'curl' ? 2 : 0
 		U.uRvGroup.value = o.flyUnits ? 1 : 0
-		U.uRvLeave.value = o.leave === 'fly' ? 1 : o.leave === 'curl' ? 2 : 0
+		U.uRvLeave.value = o.leave === 'fly' ? 1 : o.leave === 'curl' ? 2 : o.leave === 'camera' ? 3 : 0
+		U.uRvCamFrac.value = o.camFrac
 		U.uRvFrom.value = o.origin === 'camera' ? 1 : 0
 		U.uRvEase.value = { linear: 0, in: 1, out: 2, inout: 3, back: 4 }[o.ease] ?? 3
 		U.uRvFlyDur.value = o.flyDur
