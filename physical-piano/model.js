@@ -62,7 +62,7 @@ export const DEFAULTS = {
   dynamics: 0.8,         // extra level range with velocity, as an exponent of vel/127 (0 = the hammer alone, ~24 dB; 0.8 = ~36 dB, between a sample set's compressed 30 and a grand's 45)
   damperStrength: 1.0,   // how fast the dampers stop a string
   noise: 1.0,            // hammer thump and key release noise
-  maxVoices: 64,         // struck strings kept ringing at once
+  maxVoices: 40,         // struck strings kept ringing at once (the quietest damped one is silenced for the next)
   soundboard: 'measured', // 'measured': the board fitted to the Steinway B samples (pawchestra's VCSL preset) (body-table.js, tools/fit_body.mjs); 'modal': the synthetic modal board
   body: null,            // a body table in place of body-table.js (the fitting tool's)
   ringUp: 1.0,           // the measured board's onset ring-up (0 = the bare FIR)
@@ -225,7 +225,10 @@ export class KeyVoice {
         // bridge force back into the string, as a modal impulse per sample: the bridge's
         // motion under the whole instrument's force, projected on the mode's slope there
         this.gInj[r] = sign * k * two_muL / om * (1 / sr) * COUPLING
-        this.thr[r] = Math.pow(2e-6 / Math.abs(this.gOut[r]), 2)
+        // a resonator is culled below 2e-5 N of bridge force (about -95 dBFS at the output), 20 dB
+        // above the first bound: with the pedal down a passage ran 2,300 resonators, past the
+        // audio thread's budget on a laptop
+        this.thr[r] = Math.pow(2e-5 / Math.abs(this.gOut[r]), 2)
       }
     }
     // The modes above the partial cap are not simulated, but the hammer still
@@ -239,9 +242,10 @@ export class KeyVoice {
     }
     this.cRes = cRes
     this.lastF = new Float64Array(U)
-    // the first partials below ~3 kHz take the sympathetic input
+    // the first partials below ~2 kHz, at most 6, take the sympathetic input (the idle
+    // strings' bank with the pedal down ran 2,100 resonators at 3 kHz and 12; now ~900)
     let nInj = 0
-    for (let k = 1; k <= nPart && k * sp.f0 < 3000 && k <= 12; k++) nInj = k
+    for (let k = 1; k <= nPart && k * sp.f0 < 2000 && k <= 6; k++) nInj = k
     this.nInj = Math.max(1, nInj)
     this.bend = 1          // frequency multiplier from pitch bend
     this.d = 1             // damper engagement, 1 = fully damped
@@ -255,7 +259,10 @@ export class KeyVoice {
     this.velGain = 1        // dynamics expansion of the last blow
     // wander: per set a slow random walk in pitch (cents) and level, stepped once a block
     this.wanderP = new Float64Array(this.U); this.wanderA = new Float64Array(this.U); this.wanderRnd = rnd
-    this.sub = 4            // hammer sub-steps per sample
+    // hammer sub-steps per sample: the felt's stiffness asks for 3 on the long bass strings;
+    // from C3 up a contact lasts under 2.5 ms and 2 suffice (the contact loop advances every
+    // resonator a sub-step, so this halves the cost of a chord's onset)
+    this.sub = key < 48 ? 3 : 2
     const pan = clamp((key - 64) / 44, -1, 1) * 0.55
     // the per-key evening (key-level.js) belongs to the modal board; the measured one takes the sample's level by key
     this.level = Math.pow(10, ((body ? 0 : KEY_LEVEL[key - FIRST_KEY] * params.keyLevel) + this.keyGainDb) / 20)
@@ -571,16 +578,32 @@ export class PianoModel {
     if (params.warm !== false) this.warmUp()
   }
 
-  warmUp() {
-    for (let key = FIRST_KEY; key <= LAST_KEY; key++) this._voice(key)
-    const L = new Float32Array(BLOCK), R = new Float32Array(BLOCK)
-    this.controlChange(0, 64, 127)
-    for (const k of [24, 48, 60, 72, 96]) this.noteOn(0, k, 100)
-    for (let b = 0; b < 40; b++) this.process(L, R, BLOCK)
-    this.controlChange(0, 64, 0)
-    this.allSoundOff(null)
-    this.bursts.length = 0
-    this.frame = 0
+  /** Build every key and run the whole warm-up at once (Node, offline renders): ~0.5 s. */
+  warmUp() { while (this.warmStep()) { /* each step warms a few keys */ } }
+
+  /**
+   * One slice of the warm-up, for the audio thread: builds and strikes one key on a
+   * scratch copy of the state, so each voice's contact path has run before a real blow
+   * (a first blow on a cold key cost 5 ms in one block, two quanta). Returns false once done.
+   * The worklet calls it from its first process() calls, a slice each, so no single block
+   * stalls; the model stays silent and takes no notes until it has finished.
+   */
+  warmStep() {
+    if (this.warmKey === undefined) this.warmKey = FIRST_KEY
+    if (this.warmKey > LAST_KEY) return false
+    const L = this._warmL ??= new Float32Array(BLOCK), R = this._warmR ??= new Float32Array(BLOCK)
+    const saved = { sustain: this.sustain.slice(), active: this.active, bursts: this.bursts, frame: this.frame }
+    this.active = []; this.bursts = []
+    this.sustain.fill(0)
+    for (let n = 0; n < 1 && this.warmKey <= LAST_KEY; n++, this.warmKey++) {
+      const v = this._voice(this.warmKey)
+      if (v.active) continue   // (a key sounding already is warm)
+      this.noteOn(0, this.warmKey, 100); this.process(L, R, BLOCK); this.process(L, R, BLOCK)
+      v.silence()
+    }
+    this.active = saved.active; this.bursts = saved.bursts; this.sustain.set(saved.sustain); this.frame = saved.frame
+    this.prevBridge.fill(0); this.boardL.reset(); this.boardR.reset()
+    return this.warmKey <= LAST_KEY
   }
 
   setParams(p) {
@@ -699,7 +722,7 @@ export class PianoModel {
         const v = this._voice(key)
         if (!v.active) {
           const nInj = v.nInj
-          for (let u = 0; u < v.U; u++) for (let k = 0; k < nInj; k++) { const r = u * v.nPart + k; v.alive[r] = 1; v.x[r] = 0; v.y[r] = 0 }
+          for (let k = 0; k < nInj; k++) { v.alive[k] = 1; v.x[k] = 0; v.y[k] = 0 }   // (the first set alone: an idle string's unisons add nothing audible)
           v.resonating = true
           this._activate(v)
         }

@@ -171,10 +171,16 @@ has: a recorded Yamaha's body. The model's treble above C6 is the weakest regist
 model of this kind: a lumped hammer on a short string gives too smooth a pulse, so partials 2-4
 are lifted at the bridge up to 14 dB (`trebleVoicing`).
 
-## Cost
+## Cost and the load governor
 
 Pure JavaScript. A block of 128 frames at 48 kHz has 2.67 ms: idle 0.1 ms; 20 struck keys 0.4 ms;
 with the pedal down and the resonance bank (all 88 keys' first partials ringing, ~1,700
 resonators) 1.0 ms, on a 2026 desktop in Node. `resonanceBank: false` keeps only the struck
 strings resonating (the pianist sets it on phones). Resonators below audibility are culled.
-Construction warms up the engine (~90 ms) so the first note doesn't stall the audio thread.
+The worklet warms up over its first 88 blocks (one key a block, 235 ms, silent) so a first blow on
+a cold key doesn't cost 5 ms in one block; in Node `warmUp()` runs it at once. A load governor in
+the worklet watches each block's share of its budget: past 70% it turns the resonance bank off,
+then caps the struck voices at 24; each step comes back after 2 s under 35%. #056's status line
+shows the load and what is shed. (A worklet that keeps missing its deadline is stopped by the
+browser, heard as a few seconds of music and then nothing; the bank at 3 kHz and 12 partials ran
+2,100 resonators under the pedal and did that on a laptop.)

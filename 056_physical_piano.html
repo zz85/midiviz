@@ -121,7 +121,7 @@
       await engine.loadSoundFont('physical-piano')
       backend().setParams(params)
       scope()
-      setInterval(async () => { const s = await backend()?.stats(); if (s) $('stats').textContent = `${s.struck} struck keys, ${s.resonating} resonating, ${s.resonators} resonators, ${s.bursts} noise bursts · audio thread ${s.load < 0 ? '?' : (s.load * 100).toFixed(0) + '%'} busy` }, 500)
+      setInterval(async () => { const s = await backend()?.stats(); if (s) $('stats').textContent = `${s.struck} struck keys, ${s.resonating} resonating, ${s.resonators} resonators, ${s.bursts} noise bursts · audio thread ${(s.load * 100).toFixed(0)}% busy${s.shed ? ' · shedding load (' + (s.shed === 1 ? 'resonance bank off' : 'resonance bank off, 24 voices') + ')' : ''}` }, 500)
       $('play').disabled = false
     }
     $('start').onclick = start
