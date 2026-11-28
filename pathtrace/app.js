@@ -18,7 +18,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { SoundFontEngine, MidiScheduler } from '../soundfont-engine/src/index.js'
+import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend } from '../soundfont-engine/src/index.js'
 import { midiToSchedule } from '../notation3d/midi-score.js'
 import { exportVideo, exportAudio, exportPlan, exportSupported, defaultBitrate } from '../notation3d/video-export.js'
 import { createRenderLock } from './render-lock.js'
@@ -55,6 +55,7 @@ import { createLinerLibrary, clockOfMidi, buildTimeline, toVTT, toChapters, titl
 import { createLinerOverlay, drawLinerCaption, drawIntertitle, loadIntertitleFonts, INTERTITLE_STYLES, INTERTITLE_THEMES, INTERTITLE_POSITIONS } from '../liner/overlay.js'
 import { SHELL } from './shell.js'
 import { createSettings } from '../ui/settings.js'
+import { figureFromUrl, addFigureSettings, SKINS } from '../pianist/figure.js'
 import { createOverrides } from '../pianist/overrides.js'
 import { mountStudio, PIANIST_TAIL } from '../ui/studio.js'
 import { assignHands, handModeOf, HAND_MODES, DEFAULT_HAND_MODE } from '../fingering/hands.js'
@@ -453,8 +454,12 @@ export async function boot(plug = {}) {
       rig.measureEyes?.(); showFace()
     }
     for (const [id, k] of [['faceAsian', 'fasian'], ['faceAfrican', 'fafrican']]) if (params.has(k)) $(id).value = Math.min(1, Math.max(0, +params.get(k) || 0))
-    if (['caucasian', 'asian', 'african'].includes(params.get('skintex'))) $('skinTex').value = params.get('skintex')
+    // (the skins pianist/figure.js knows, the freckled ones among them)
+    for (const [v, label] of SKINS) if (![...$('skinTex').options].some(o => o.value === v)) $('skinTex').add(new Option(label, v))
+    if (SKINS.some(([k]) => k === params.get('skintex'))) $('skinTex').value = params.get('skintex')
     applyFace()
+    // her figure and face's shape from the link (pianist/figure.js, the keys #047 Wardrobe writes)
+    figureFromUrl(ch, params)
     if (!ALT && $('skinTex').value !== 'caucasian') await ch.setSkin($('skinTex').value)
     await Promise.all([setDress($('dressStyle').value), setShoes($('shoeStyle').value)])
     await setHair($('hairStyle').value)
@@ -1086,13 +1091,24 @@ export async function boot(plug = {}) {
     }
     const engine = new SoundFontEngine({ backend: 'oxisynth', vendorPath, audioContext: audioCtx })
     // (phones get the same piano compressed: 3 MB instead of 17, unpacked in the browser)
-    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM']]
+    // 'physical-piano' is no soundfont: the modal-string piano model of ../physical-piano/
+    // (#056), in an AudioWorklet in the hall's own context, as on #032
+    const PHYSICAL = 'physical-piano'
+    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (no download)']]
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))
     if (LOWQ) { $('sf').options[1].defaultSelected = true; $('sf').value = SOUNDFONTS[1][0] }
     let soundReady = false, soundLoading = null
     async function loadSound(v) {
       soundReady = false
-      try { await engine.loadSoundFont(v); for (let ch = 0; ch < 16; ch++) if (ch !== 9) engine.programChange(ch, 0); soundReady = true }
+      try {
+        const physical = v === PHYSICAL
+        if (physical !== (engine._backend?.constructor?.name === 'PhysicalPianoBackend')) {
+          if (physical && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
+          engine.setBackend(physical ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } }) : 'oxisynth')
+          engine.on('error', e => setStatus('Sound failed: ' + (e.error?.message || e), true, 4000))
+        }
+        await engine.loadSoundFont(v); for (let ch = 0; ch < 16; ch++) if (ch !== 9) engine.programChange(ch, 0); soundReady = true
+      }
       catch (e) { console.error(e); setStatus('Sound failed to load: ' + e.message, true, 4000) }
     }
     $('sf').onchange = () => { soundLoading = loadSound($('sf').value) }
@@ -1541,6 +1557,14 @@ export async function boot(plug = {}) {
     ].map(sec => ({ ...sec, items: sec.items.filter(it => it.el === null || $(it.el)) })), { tail: PIANIST_TAIL }).bind(document)
     stageSets.attach(settings)
     window.__settings = settings
+    // the MakeHuman controls (#047's figure, face and skin) as studio settings (pianist/figure.js)
+    addFigureSettings(settings, ch, { rig, smoother, rebuild: ({ figure, face, skin }) => {
+      // (once the sliders rest: the dress is cut from the body, strand and simulated hair keep the old head)
+      const jobs = []
+      if (figure) jobs.push(setDress($('dressStyle').value))
+      if ((figure || face) && hair && (hair.kind === 'strands' || hair.cloth)) jobs.push(setHair($('hairStyle').value))
+      return Promise.all(jobs).then(() => { if (skin || !jobs.length) applyLook() })
+    } })
     // the studio panel (ui/studio.js): every setting, drawn from the schema, with the hands' baked tracks,
     // on ?studio=1 or the ` key; the menus keep the short list (ui/menus.js PIANIST_TAIL), the rest is there
     mountStudio(settings, { on: params.get('studio') === '1', trim: true, hands: () => rig, overrides: rig.overrides, song: { duration: () => scheduler?.duration || 0, seek: t => seekTo(t) } })

@@ -127,8 +127,8 @@
     <div id="levels"></div>
     <p class="note">Double-click a slider for 0 dB; all the way left is off.</p>
     <h4>Piano sound</h4>
-    <select id="psynth" title="The synthesizer that plays her part (soundfont-engine): OxiSynth (Rust, WebAssembly, the default), SpessaSynth (JavaScript, AudioWorklet), RustySynth (Rust, WebAssembly) or the built-in wavetable piano (no soundfont)">
-      <option value="oxisynth">Synth: OxiSynth (WASM, AudioWorklet)</option><option value="spessasynth">Synth: SpessaSynth (AudioWorklet)</option><option value="rustysynth">Synth: RustySynth (WASM)</option><option value="wavetable">Synth: wavetable piano (built in)</option>
+    <select id="psynth" title="The synthesizer that plays her part (soundfont-engine): OxiSynth (Rust, WebAssembly, the default), SpessaSynth (JavaScript, AudioWorklet), RustySynth (Rust, WebAssembly), the built-in wavetable piano or the physical piano model of #056 (no soundfont)">
+      <option value="oxisynth">Synth: OxiSynth (WASM, AudioWorklet)</option><option value="spessasynth">Synth: SpessaSynth (AudioWorklet)</option><option value="rustysynth">Synth: RustySynth (WASM)</option><option value="wavetable">Synth: wavetable piano (built in)</option><option value="physical">Synth: physical piano (#056, built in)</option>
     </select>
     <select id="psf" title="The soundfont the piano plays from"></select>
     <select id="pprog" title="The soundfont's preset (program) she plays"></select>
@@ -824,7 +824,7 @@
     // her synth, one engine per synth chosen in the Mixer, each kept once made (a backend's
     // dispose isn't safe while its audio runs: OxiSynth's output keeps calling the freed synth)
     const pianoEngines = {}
-    const BACKEND = { oxisynth: 'oxisynth-worklet' }
+    const BACKEND = { oxisynth: 'oxisynth-worklet', physical: 'physical-piano' }   // (physical: the piano model of physical-piano/, #056)
     const pianoEngineOf = synth => (pianoEngines[synth] ??= new SoundFontEngine({ backend: BACKEND[synth] || synth, vendorPath: new URL('./vendor', import.meta.url).href, audioContext: audioCtx }))
     let pianoEngine = pianoEngineOf('oxisynth')
     const synthFor = c => (c === 0 ? engine : pianoEngine)
@@ -868,6 +868,7 @@
     async function showPresets() {
       const want = $('pprog').options.length ? +$('pprog').value : wantProg
       if ($('psynth').value === 'wavetable') { $('pprog').innerHTML = '<option value="0">Preset: the wavetable piano</option>'; $('psf').disabled = $('pprog').disabled = true; return }
+      if ($('psynth').value === 'physical') { $('pprog').innerHTML = '<option value="0">Preset: the physical piano</option>'; $('psf').disabled = $('pprog').disabled = true; return }
       $('psf').disabled = $('pprog').disabled = false
       let list = []
       try { list = await presetsOf($('psf').value) } catch (err) { console.warn('presets:', err.message) }
@@ -887,7 +888,7 @@
       if (pianoEngine !== pianoEngineOf(synth)) { pianoEngine.allSoundOff?.(); pianoEngine = pianoEngineOf(synth); window.__mixer.pianoEngine = pianoEngine }
       pianoEngine.backendName = synth
       setStatus('Loading the piano…')
-      const p = (synth === 'wavetable' ? pianoEngine._backend.init() : pianoEngine.loadSoundFont('soundfonts/' + $('psf').value))
+      const p = (synth === 'wavetable' ? pianoEngine._backend.init() : synth === 'physical' ? pianoEngine.loadSoundFont('physical-piano') : pianoEngine.loadSoundFont('soundfonts/' + $('psf').value))
         .then(() => { if (pianoLoading !== p) return; pianoReady = true; setStatus(''); programs(); applyBalance(); showPianoNote() })
         .catch(e => { console.error(e); setStatus('Piano failed to load: ' + e.message, 4000) })
       return (pianoLoading = p)
@@ -981,7 +982,7 @@
     const lin = dB => dB <= OFF ? 0 : Math.pow(10, dB / 20)
     const cc7 = dB => dB <= OFF ? 0 : Math.max(0, Math.min(127, Math.round(100 * Math.pow(10, dB / 40))))
     const partDb = c => { const p = song.parts?.find(x => x.channel === c); return p ? levels.parts.get(p.key) ?? 0 : 0 }
-    const channelDb = c => c === 0 ? levels.violin : levels.piano <= OFF || partDb(c) <= OFF ? OFF : levels.piano + partDb(c) + pianoFont().trim * ($('psynth').value !== 'wavetable')
+    const channelDb = c => c === 0 ? levels.violin : levels.piano <= OFF || partDb(c) <= OFF ? OFF : levels.piano + partDb(c) + pianoFont().trim * !['wavetable', 'physical'].includes($('psynth').value)
     const pianoCC = () => pianoEngine.capabilities?.controlChange
     function applyBalance() {
       if (soundReady) engine.controlChange(0, 7, cc7(levels.violin))
@@ -1017,6 +1018,7 @@
     function showPianoNote() {
       const s = $('psynth').value
       $('pnote').textContent = s === 'wavetable' ? 'The built-in wavetable piano: oscillators, no samples. Levels set the notes\' velocity; no pedal.'
+        : s === 'physical' ? 'The physical piano of #056: hammers, strings and a soundboard as physics, no samples; half pedal, sostenuto and sympathetic resonance. It plays through the hall.'
         : s === 'rustysynth' ? 'RustySynth takes no controllers: levels set the notes\' velocity (new notes only) and the sustain pedal is ignored. It plays on an audio context of its own, so the hall and the master limiter don\'t reach it.'
         : `Now: ${$('psynth').selectedOptions[0].text.replace('Synth: ', '')}, ${pianoFont().label}, preset ${$('pprog').value}.`
     }
