@@ -98,7 +98,10 @@ export function engrave(eng, data, { layout = 'scroll', pageWidth = 1000 } = {})
 		scoreEl.style.width = prevWidth
 		C.setLayoutMode('scroll')
 	}
-	const elements = [...window.drawing.set]
+	// What the viewer paints: hidden elements (NWC Visibility Never, the
+	// filler rests and marks of layered voices, the copies a layered staff's
+	// clefs and barlines leave) keep a place in the layout and no ink
+	const elements = [...window.drawing.set].filter(e => !e.hidden)
 	// staff rectangles (score px): one per staff per system in wrap/page mode
 	const staveRects = mode === 'scroll' ? [] : elements
 		.filter(e => e.constructor?.name === 'Stave')
