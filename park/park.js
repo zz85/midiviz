@@ -128,9 +128,11 @@ export async function createPark(renderer, { time = 1.4, style = 'summer', azimu
       duoShadowCam.quaternion.copy(qYawInv).multiply(shadowCam.quaternion)
       duoShadowCam.updateMatrixWorld()
       const bg = duoScene.background, ov = duoScene.overrideMaterial, au = renderer.shadowMap.autoUpdate
-      duoScene.background = null; duoScene.overrideMaterial = shadowBasic; renderer.shadowMap.autoUpdate = false
+      // (autoClear off: the duo is drawn into the same depth map as the tree and poles above, and a clear would wipe them)
+      const ac = renderer.autoClear
+      duoScene.background = null; duoScene.overrideMaterial = shadowBasic; renderer.shadowMap.autoUpdate = false; renderer.autoClear = false
       renderer.render(duoScene, duoShadowCam)
-      duoScene.background = bg; duoScene.overrideMaterial = ov; renderer.shadowMap.autoUpdate = au
+      duoScene.background = bg; duoScene.overrideMaterial = ov; renderer.shadowMap.autoUpdate = au; renderer.autoClear = ac
     }
   }
 
