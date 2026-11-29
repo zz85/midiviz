@@ -16,7 +16,8 @@ const KEY_TOP = 73
 const W = 268, H = 96, PAD = 6
 
 export function addTrackEditor(studio, { rig, overrides, songDuration = () => 0, seek = null, folder = null, title = 'Track editor', expanded = false } = {}) {
-  const f = folder || studio.pane.addFolder({ title, expanded })
+  const f = folder || (studio.groupFolder?.('Hands') || studio.pane).addFolder({ title, expanded })
+  studio.openWith?.(f)
   const state = { curve: 'liftL' }
   const pick = f.addBinding(state, 'curve', { label: 'Curve', options: Object.fromEntries(Object.entries(CURVES).map(([k, c]) => [c.label, k])) })
   pick.on('change', draw)

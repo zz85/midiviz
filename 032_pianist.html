@@ -504,6 +504,7 @@
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
     import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
     import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend } from './soundfont-engine/src/index.js'
+    import { addSoundParams } from './pianist/sound-params.js'
     import { midiToSchedule } from './notation3d/midi-score.js'
     import { applyAutoPedal, beatsFromMidi, describeAutoPedal } from './pedal/auto-pedal.js'
     import { assignHands, handModeOf, HAND_MODES, DEFAULT_HAND_MODE } from './fingering/hands.js'
@@ -1500,6 +1501,7 @@
     const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (#056, no download)'], [MODAL, 'Modal Steinway (#057, 150 kB)']]
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))
     if (LOWQ) { $('sf').options[1].defaultSelected = true; $('sf').value = SOUNDFONTS[1][0] }
+    let soundParams = null   // (pianist/sound-params.js, once the settings exist)
     let soundReady = false, soundLoading = null
     async function loadSound(v) {
       soundReady = false
@@ -1513,6 +1515,7 @@
           engine.setBackend(v === PHYSICAL ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } })
             : v === MODAL ? new ModalPianoBackend({ audioContext: hall.ctx }) : 'oxisynth')
           engine.on('error', e => setStatus('Sound failed: ' + (e.error?.message || e), true, 4000))
+          soundParams?.resend()   // (the studio's sliders for this model, as they stand)
         }
         await engine.loadSoundFont(v); for (let ch = 0; ch < 16; ch++) if (ch !== 9) engine.programChange(ch, 0); soundReady = true
       }
@@ -2014,7 +2017,20 @@
     window.__settings = settings
     // the studio panel (ui/studio.js): every setting, drawn from the schema, with the hands' baked tracks,
     // on ?studio=1 or the ` key; the menus keep the short list (ui/menus.js PIANIST_TAIL), the rest is there
-    mountStudio(settings, { on: params.get('studio') === '1', trim: true, hands: () => rig, overrides: rig.overrides, song: { duration: () => scheduler?.duration || 0, seek: t => seekTo(t) } })
+    // the two piano models' parameters as studio sections, live on the active model
+    soundParams = addSoundParams(settings, { engine, sound: () => $('sf').value })
+    soundParams.resend()
+    mountStudio(settings, { on: params.get('studio') === '1', trim: true,
+      // the pane as a few headings, each holding its folders
+      groups: [
+        { title: 'Sound', sections: ['hall', 'physical', 'modal'] },
+        { title: 'Stage', sections: ['piano', 'lake', 'park', 'candles', 'visuals'] },
+        { title: 'Her', sections: ['wardrobe', 'figure', 'face', 'skin', 'performance'] },
+        { title: 'Camera', sections: ['camera'] },
+        { title: 'Lesson', sections: ['lesson', 'lessonFx'] },
+        { title: 'Hands', sections: [] },   // (the baked tracks and the track editor, ui/hands-monitor.js and ui/track-editor.js)
+        { title: 'Render', sections: ['render', 'pathtrace', 'still'] },
+      ], hands: () => rig, overrides: rig.overrides, song: { duration: () => scheduler?.duration || 0, seek: t => seekTo(t) } })
     // load: controls the start-up code did not already take from the URL
     // (the wardrobe, pose and director keys are read above) get their value
     // and their own handler, exactly as if picked in the menu

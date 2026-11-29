@@ -16,7 +16,8 @@ const KEY_TOP = 73   // (pianist/hand-driver.js KEY_TOP: the key tops' height, c
 const RATE = 1000 / 30
 
 export function addHandsMonitor(studio, { rig, ahead = 0.5, title = 'Hands', expanded = false } = {}) {
-  const folder = studio.pane.addFolder({ title, expanded })
+  const folder = (studio.groupFolder?.('Hands') || studio.pane).addFolder({ title, expanded })
+  studio.openWith?.(folder)
   const v = { bakedL: '', bakedR: '', time: 0 }
   const hands = { L: {}, R: {} }
   const graphs = []

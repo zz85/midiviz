@@ -24,7 +24,8 @@
 // setting `curves`, kept in the address bar as ?curves=, so a link carries them. `song` gives the
 // editor { duration: () => s, seek: t => ... }.
 //
-//   const studio = await createStudio(settings, { title: 'Studio', container, expanded: ['visuals'] })
+//   const studio = await createStudio(settings, { title: 'Studio', container, expanded: ['visuals'],
+//     groups: [{ title: 'Sound', sections: ['hall', 'physical', 'modal'] }] })   // (parent folders)
 //   studio.pane            // the Tweakpane Pane
 //   studio.show(false)     // hide / show; studio.dispose()
 //   studio.addButton('render', { title: 'Render still', section: 'pathtrace', onClick })
@@ -50,13 +51,36 @@
 
 const TWEAKPANE = 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js'
 
-export async function createStudio(settings, { title = 'Studio', container = null, expanded = [], tweakpane = TWEAKPANE, Pane = null, doc = globalThis.document } = {}) {
+export async function createStudio(settings, { title = 'Studio', container = null, expanded = [], groups = [], tweakpane = TWEAKPANE, Pane = null, doc = globalThis.document } = {}) {
   Pane ||= (await import(tweakpane)).Pane
   const pane = new Pane({ title, container: container || undefined, expanded: true })
   pane.element.classList.add('studio')
   const params = settings.snapshot()
   const bindings = new Map()     // key -> { binding, item, folder, opts }
   const folders = new Map()      // section id -> folder
+  // groups: a parent folder for the sections it names, in its order, so the pane reads as a
+  // few headings (Sound, Stage, Her, Camera...) each holding its folders, in place of one flat
+  // list; a section no group names gets a folder at the top level, after the groups
+  const groupFolders = new Map()  // group title -> parent folder
+  const groupOf = new Map()       // section id -> group
+  for (const g of groups) for (const id of g.sections) groupOf.set(id, g)
+  // the group folders are made now, in the list's order, each hidden until a section joins it
+  for (const g of groups) { const f = pane.addFolder({ title: g.title, expanded: g.expanded ?? g.sections.some(id => expanded.includes(id)) }); f.hidden = true; groupFolders.set(g.title, f) }
+  // a folder opened inside a closed heading opens the heading: a program's `folder.expanded = true`
+  // (the track editor's, a test's) would else show nothing, the canvas inside at zero size
+  const openParent = (folder, parent) => { if (parent !== pane) folder.on('fold', ev => { if (ev.expanded) parent.expanded = true }) }
+  const parentFor = sec => {
+    const g = groupOf.get(sec.id); if (!g) return pane
+    const f = groupFolders.get(g.title); f.hidden = false
+    return f
+  }
+  // a section's place in its parent: its group's order, so a plugin's section added later
+  // (the lake, her figure) lands where the group lists it, not at the end
+  const indexFor = (sec, parent) => {
+    const g = groupOf.get(sec.id); if (!g) return undefined
+    const before = g.sections.slice(0, g.sections.indexOf(sec.id)).filter(id => folders.has(id)).length
+    return Math.min(before, parent.children.length)
+  }
   const observed = new Map()     // select element -> MutationObserver
   const unsub = []
 
@@ -98,8 +122,9 @@ export async function createStudio(settings, { title = 'Studio', container = nul
     const items = sec.items.filter(it => it.studio !== false && (it.el || it.options || it.type !== 'text' || it.studio))
     if (!items.length) return
     for (const it of items) params[it.key] = settings.get(it.key)
-    const folder = pane.addFolder({ title: sec.label || sec.id, expanded: expanded.includes(sec.id) })
-    folders.set(sec.id, folder)
+    const parent = parentFor(sec)
+    const folder = parent.addFolder({ title: sec.label || sec.id, expanded: expanded.includes(sec.id), index: indexFor(sec, parent) })
+    folders.set(sec.id, folder); openParent(folder, parent)
     for (const it of items) {
       const opts = { label: text(it, params[it.key]) }
       if (it.type === 'select') { const options = optionsOf(it); if (options.length) opts.options = options; params[it.key] = String(params[it.key]) }
@@ -144,6 +169,12 @@ export async function createStudio(settings, { title = 'Studio', container = nul
       const e = settings.element(item.key)
       binding.hidden = (item.when && !item.when(settings.state)) || (e && pageHides(e)) || false
     }
+    // a folder whose every item is hidden (a model's parameters while another sound plays) hides too
+    for (const f of folders.values()) {
+      const kids = f.children.filter(c => !c.element?.classList?.contains('tp-btnv'))
+      if (kids.length) f.hidden = kids.every(c => c.hidden)
+    }
+    for (const f of groupFolders.values()) if (f.children.length) f.hidden = f.children.every(c => c.hidden)
   }
   refresh()
   unsub.push(settings.subscribe('*', refresh))
@@ -158,6 +189,10 @@ export async function createStudio(settings, { title = 'Studio', container = nul
 
   const api = {
     pane, folders, bindings, refresh,
+    /** The parent folder for a group title (made at creation), or the pane. */
+    groupFolder(title) { const f = groupFolders.get(title); if (f) f.hidden = false; return f || pane },
+    /** Open the heading a folder sits under when the folder opens (for folders an add-on makes in a group). */
+    openWith(folder) { const parent = [...groupFolders.values()].find(g => g.children.includes(folder)); if (parent) openParent(folder, parent); return folder },
     show(on = true) { pane.hidden = !on; return api },
     addButton(id, { title, section = null, onClick }) {
       const where = section && folders.get(section) || pane

@@ -24,11 +24,11 @@ for (const [page, base, o] of PAGES) for (const studio of [true, false]) {
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errs.push(m.text().slice(0, 160)) })
   await p.goto(`${BASE}${page}?${base}${studio ? '&studio=1' : ''}`)
   await p.waitForFunction(o.ready, null, { timeout: 300000 }); await p.waitForTimeout(3000)
-  if (studio) await p.waitForFunction(() => [...document.querySelectorAll('.studio .tp-fldv_t')].some(e => e.textContent === 'Hands'), null, { timeout: 60000 })
+  if (studio) await p.waitForFunction(() => window.__studio?.hands && window.__studio?.tracks, null, { timeout: 120000 })   // (the add-ons under the Hands heading, once the rig is up)
   const tag = `${page} ${studio ? 'with' : 'without'} ?studio=1:`
   const r = await p.evaluate(() => {
     const m = document.querySelector('.studio'), S = window.__settings
-    return { has: !!m, css: !!document.querySelector('link[href*="studio.css"]'), folders: m ? [...m.querySelectorAll(':scope > .tp-rotv_c > .tp-fldv > .tp-fldv_b .tp-fldv_t')].map(e => e.textContent) : [], n: m ? m.querySelectorAll('.tp-lblv').length : 0, items: S.keys().length, search: location.search }
+    return { has: !!m, css: !!document.querySelector('link[href*="studio.css"]'), folders: m ? [...m.querySelectorAll(':scope > .tp-rotv_c > .tp-fldv > .tp-fldv_b .tp-fldv_t')].map(e => e.textContent) : [], handsKids: m ? [...m.querySelectorAll(':scope > .tp-rotv_c > .tp-fldv')].filter(f => f.querySelector(':scope > .tp-fldv_b .tp-fldv_t')?.textContent === 'Hands').flatMap(f => [...f.querySelectorAll(':scope > .tp-fldv_c > .tp-fldv > .tp-fldv_b .tp-fldv_t')].map(e => e.textContent)) : [], n: m ? m.querySelectorAll('.tp-lblv').length : 0, items: S.keys().length, search: location.search }
   })
   check(r.has === studio && r.css === studio, `${tag} panel ${r.has}, css ${r.css}`)
   if (o.pops) {
@@ -40,7 +40,8 @@ for (const [page, base, o] of PAGES) for (const studio of [true, false]) {
     check(t.more.length >= 5, `${tag} "more in the studio" lines: ${t.more.join(' ')}; headings hidden: ${t.sects.join(', ')}`)
   }
   if (studio) {
-    check(r.n >= r.items - 2 && r.folders.includes('Hands') && r.folders.at(-1) === 'Track editor', `${tag} ${r.n} bindings over ${r.items} settings; folders: ${r.folders.join(', ')}`)
+    // the pane's headings (ui/studio.js `groups`): Sound first, the Hands group holding the baked tracks and the track editor
+    check(r.n >= r.items - 2 && r.folders[1] === 'Sound' && r.folders.includes('Hands') && r.handsKids.join() === 'Hands,Track editor', `${tag} ${r.n} bindings over ${r.items} settings; folders: ${r.folders.join(', ')}; under Hands: ${r.handsKids.join(', ')}`)
     // the Hands folder reads the rig
     await p.evaluate(() => { window.__studio.hands.folder.expanded = true })
     await p.waitForTimeout(1000)

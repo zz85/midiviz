@@ -243,7 +243,8 @@
     window.__settings = settings
     // the studio panel (ui/studio.js): every setting, with her hands' baked tracks, on ?studio=1 or the ` key
     const overrides = createOverrides()   // the studio's lift and lean curves for her (pianist/overrides.js, ?curves=)
-    mountStudio(settings, { on: Q.get('studio') === '1', expanded: ['stage'], hands: () => pRig, overrides, song: { duration: () => song.duration, seek: t => seekTo(t) }, trim: { menus: '#top', line: 'pill' } })
+    mountStudio(settings, { on: Q.get('studio') === '1', expanded: ['stage'],
+      groups: [{ title: 'Sound', sections: ['sound'] }, { title: 'Stage', sections: ['stage', 'park', 'lake'] }, { title: 'Picture', sections: ['picture'] }, { title: 'Hands', sections: [] }], hands: () => pRig, overrides, song: { duration: () => song.duration, seek: t => seekTo(t) }, trim: { menus: '#top', line: 'pill' } })
     settings.subscribe('studio', () => saveUrl())
     // Share: the address bar's link with the moment it is at (&at=); a link with ?at= starts there
     $('shareBtn').onclick = async () => {
