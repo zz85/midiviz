@@ -91,10 +91,13 @@ export async function createStudio(settings, { title = 'Studio', container = nul
   }
   const text = (it, v) => it.format ? `${labelOf(it)}  ${it.format(v, settings.state)}` : labelOf(it)
 
-  for (const sec of settings.sections) {
-    if (sec.studio === false) continue
+  // a folder a section: the page's, and each a plugin adds later (settings.add), such as the
+  // character's figure (pianist/figure.js)
+  function addSection(sec) {
+    if (sec.studio === false || folders.has(sec.id)) return
     const items = sec.items.filter(it => it.studio !== false && (it.el || it.options || it.type !== 'text' || it.studio))
-    if (!items.length) continue
+    if (!items.length) return
+    for (const it of items) params[it.key] = settings.get(it.key)
     const folder = pane.addFolder({ title: sec.label || sec.id, expanded: expanded.includes(sec.id) })
     folders.set(sec.id, folder)
     for (const it of items) {
@@ -106,6 +109,7 @@ export async function createStudio(settings, { title = 'Studio', container = nul
       bind(folder, it, opts)
     }
   }
+  for (const sec of settings.sections) addSection(sec)
   function bind(folder, it, opts, index) {
     const binding = folder.addBinding(params, it.key, index == null ? opts : { ...opts, index })
     if (it.title) binding.element.title = it.title
@@ -143,6 +147,7 @@ export async function createStudio(settings, { title = 'Studio', container = nul
   }
   refresh()
   unsub.push(settings.subscribe('*', refresh))
+  unsub.push(settings.subscribe('add', sec => { addSection(sec); refresh() }))
   // (the page's own show / hide of a field: refreshed a moment after any such change)
   if (globalThis.MutationObserver && doc.body) {
     let t = 0

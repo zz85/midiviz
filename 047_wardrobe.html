@@ -205,6 +205,7 @@
     import { createSkinSSS } from './pianist/skin-sss.js'
     import { setSkinShading, SKIN_SHADES } from './pianist/skin.js'
     import { useSkinDetail } from './pianist/skin-detail.js'
+    import { BODY_SLIDERS as FIGURE_BODY, FACE_SLIDERS as FIGURE_FACE, SKINS as FIGURE_SKINS } from './pianist/figure.js'
     import { createCommunity, communityList } from './pianist/community.js'
     import { createPathTraceStills } from './pathtrace/still.js'
     import { setLaceLining } from './pianist/fabric.js'
@@ -335,8 +336,7 @@
     const HAIRS = [...OUR_HAIR, ...pick(COMMUNITY.hair, ['hair'])]
     const SHOES = [...OUR_SHOES, ...pick(COMMUNITY.shoes, ['shoes'])]
     // MakeHuman's young women's skins (pianist/build/build-character.mjs)
-    // (the freckled ones: MakeHuman community skins, CC0, pianist/build/build-character.mjs)
-    const SKINS = [['caucasian', 'European'], ['asian', 'East Asian'], ['african', 'African'], ['freckled', 'Freckled'], ['ginger', 'Ginger'], ['zoey', 'Zoey']]
+    const SKINS = FIGURE_SKINS   // (pianist/figure.js; the freckled ones are the MakeHuman community's, CC0)
     const BOTTOMS = [...OUR_BOTTOMS, ...pick(COMMUNITY.bottom, ['bottom'])]
     // anything new in the build no list names yet
     for (const e of have.values()) {
@@ -358,35 +358,7 @@
     // the body sliders (character.js setBody, MakeHuman's targets): its key -> ours
     // [its key, ours, the link's, the label, what - and + do]; a slider the
     // build doesn't have is left out (character.js bodyMorphs)
-    const BODY_SLIDERS = [
-      ['cup', 'bust', 'bust', 'Bust', 'smaller / larger'], ['firmness', 'firmness', 'firm', 'Firmness', 'softer / firmer'],
-      ['breastTrans', 'breastTrans', 'btrans', 'Bust height', 'lower / higher'], ['breastDist', 'breastDist', 'bdist', 'Bust spacing', 'closer / wider'],
-      ['breastPoint', 'breastPoint', 'bpoint', 'Bust point', 'rounder / more pointed'], ['breastVolumeVert', 'breastVolumeVert', 'bvol', 'Bust fullness', 'fuller below / fuller above'],
-      ['nipplePoint', 'nipplePoint', 'npoint', 'Nipples, point', 'flatter / more prominent'], ['nippleSize', 'nippleSize', 'nsize', 'Nipples, size', 'smaller / larger'],
-      ['pectoral', 'pectoral', 'pect', 'Pectorals', 'less / more'], ['dorsi', 'dorsi', 'dorsi', 'Back (lats)', 'less / more'],
-      ['stomachTone', 'stomachTone', 'stone', 'Stomach tone', 'softer / flatter'], ['stomachPregnant', 'stomachPregnant', 'preg', 'Pregnant', 'flatter / fuller'],
-      ['navelDepth', 'navelDepth', 'ndepth', 'Navel depth', 'deeper / shallower'], ['navelHeight', 'navelHeight', 'nheight', 'Navel height', 'lower / higher'],
-      ['buttocks', 'buttocks', 'butt', 'Buttocks', 'smaller / larger'],
-      ['shoulderMuscle', 'shoulderMuscle', 'shmus', 'Shoulders (deltoids)', 'less / more muscle'],
-      ['upperarmMuscle', 'upperarmMuscle', 'uamus', 'Upper arms, muscle', 'less / more (biceps, triceps)'], ['upperarmFat', 'upperarmFat', 'uafat', 'Upper arms, fat', 'leaner / fuller'],
-      ['lowerarmMuscle', 'lowerarmMuscle', 'lamus', 'Forearms, muscle', 'less / more'], ['lowerarmFat', 'lowerarmFat', 'lafat', 'Forearms, fat', 'leaner / fuller'],
-      ['upperlegMuscle', 'upperlegMuscle', 'ulmus', 'Thighs, muscle', 'less / more (quads, hamstrings)'], ['upperlegFat', 'upperlegFat', 'ulfat', 'Thighs, fat', 'leaner / fuller'],
-      ['lowerlegMuscle', 'lowerlegMuscle', 'llmus', 'Calves, muscle', 'less / more'], ['lowerlegFat', 'lowerlegFat', 'llfat', 'Calves, fat', 'leaner / fuller'],
-    ]
-    // the face's (the head only: no garment but the hair needs making again)
-    const FACE_SLIDERS = [
-      ['noseWidth', 'noseWidth', 'nwidth', 'Nose width', 'narrower / wider'], ['noseLength', 'noseLength', 'nlen', 'Nose length', 'shorter / longer'],
-      ['noseHump', 'noseHump', 'nhump', 'Nose bridge', 'straighter / more humped'], ['noseTip', 'noseTip', 'ntip', 'Nose tip', 'lower / upturned'],
-      ['nostrils', 'nostrils', 'nflare', 'Nostrils', 'narrower / flared'],
-      ['eyeSize', 'eyeSize', 'esize', 'Eye size', 'smaller / larger'], ['eyeTilt', 'eyeTilt', 'etilt', 'Eye tilt', 'outer corners down / up'],
-      ['epicanthus', 'epicanthus', 'efold', 'Eyelid fold', 'less / more (epicanthic)'],
-      ['browHeight', 'browHeight', 'bheight', 'Brow height', 'lower / higher'], ['browAngle', 'browAngle', 'bangle', 'Brow angle', 'down / up at the ends'],
-      ['cheekbones', 'cheekbones', 'cbones', 'Cheekbones', 'flatter / higher'], ['cheeks', 'cheeks', 'cheeks', 'Cheeks', 'hollower / fuller'],
-      ['mouthWidth', 'mouthWidth', 'mwidth', 'Mouth width', 'narrower / wider'], ['upperLip', 'upperLip', 'ulip', 'Upper lip', 'thinner / fuller'],
-      ['lowerLip', 'lowerLip', 'llip', 'Lower lip', 'thinner / fuller'], ['mouthCorners', 'mouthCorners', 'mcorner', 'Mouth corners', 'down / up'],
-      ['chinWidth', 'chinWidth', 'cwidth', 'Chin width', 'narrower / wider'], ['chinProminent', 'chinProminent', 'cprom', 'Chin', 'receding / prominent'],
-      ['chinHeight', 'chinHeight', 'cheight', 'Chin height', 'shorter / longer'],
-    ]
+    const BODY_SLIDERS = [...FIGURE_BODY], FACE_SLIDERS = FIGURE_FACE   // (pianist/figure.js: the same lists and keys as the studio's on #032 and #045)
     const FACE_DETAIL = new Set(FACE_SLIDERS.map(([k]) => k))
     BODY_SLIDERS.push(...FACE_SLIDERS)
     const BODYK = Object.fromEntries(BODY_SLIDERS.map(([k, w]) => [k, w]))
