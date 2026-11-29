@@ -35,7 +35,7 @@ export function parkSettings({ ids = {}, birdsKey = 'birds', scale = false, when
   const items = [
     { key: 'parkTod', el: id('tod'), type: 'select', default: String(PARK_DEFAULTS.tod), url: 'tod', label: 'Time of day', options: PARK_TIMES.map(([i, n]) => [String(i), '' + n]) },
     { key: 'parkTree', el: id('tree'), type: 'select', default: PARK_DEFAULTS.tree, url: 'tree', label: 'Tree', options: PARK_TREES },
-    { key: 'parkAmb', el: id('amb'), type: 'bool', default: PARK_DEFAULTS.amb, url: birdsKey, label: 'Birds and wind', title: `Wind, songbirds and insects while ${they} (Sorairo's ambience; not in exported videos)` },
+    { key: 'parkAmb', el: id('amb'), type: 'bool', default: PARK_DEFAULTS.amb, url: birdsKey, label: 'Birds and wind', title: `Wind, songbirds and insects while ${they} (Sorairo's ambience; in exported videos too, on the pianist)` },
     { key: 'parkPaint', el: id('paint'), type: 'bool', default: PARK_DEFAULTS.paint, url: 'ppaint', label: `Paint ${them} with the park`, title: `Draw ${them} into the painting: through the park's light shafts, grade and painterly brush with the piano, so ${their} outlines soften into strokes. Off: graded apart and laid sharp over the painted park` },
   ]
   // the park's size (#038): any value from 0.02 to 4 in a link, the menu's four by default; a change reloads

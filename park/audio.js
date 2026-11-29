@@ -255,3 +255,39 @@ export function makeLiveAudio({ music = true } = {}) {
     dispose() { clearInterval(timer); ctx?.close(); },
   };
 }
+
+// The ambience for an export: `seconds` of it rendered offline from one scene state (the
+// park's soundState()), the gusts and the scheduler run as live, every 0.25 s. Answers a
+// reader, mix(data, n): adds the next n samples into planar stereo [L..., R...] in place.
+// It renders at most `loop` seconds and goes on past them as a loop, crossfaded over 3 s
+// (equal power), so a long piece doesn't hold minutes of audio in memory.
+export async function renderAmbience(state, seconds, { sampleRate = 48000, loop = 120, gain = 1, seed = 11 } = {}) {
+  const X = 3, L = Math.max(10, Math.min(loop, Math.ceil(seconds)));
+  const total = L + X;
+  const ctx = new OfflineAudioContext(2, Math.ceil(total * sampleRate), sampleRate);
+  const audio = makeAudio(ctx, seed, { music: false });
+  audio.update(state, 0); audio.setOn(true); audio.schedule(1.2);
+  const step = 0.25;
+  for (let t = step; t < total; t += step) {
+    ctx.suspend(t).then(() => { audio.update(state, t); audio.schedule(t + 1.2); ctx.resume(); });
+  }
+  const buf = await ctx.startRendering();
+  const A = buf.getChannelData(0), B = buf.getChannelData(1);
+  const nL = Math.round(L * sampleRate), nX = Math.round(X * sampleRate);
+  let i = 0;
+  return function mix(data, n) {
+    for (let j = 0; j < n; j++, i++) {
+      let a, b;
+      if (i < nL) { a = A[i]; b = B[i]; }
+      else {
+        // past the first pass: the loop, its first X seconds crossfaded with the tail
+        const k = (i - nL) % nL;
+        if (k < nX) {
+          const x = k / nX, gi = Math.sin(x * Math.PI / 2), go = Math.cos(x * Math.PI / 2);
+          a = A[k] * gi + A[k + nL] * go; b = B[k] * gi + B[k + nL] * go;
+        } else { a = A[k]; b = B[k]; }
+      }
+      data[j] += a * gain; data[n + j] += b * gain;
+    }
+  };
+}

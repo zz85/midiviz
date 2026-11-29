@@ -189,6 +189,7 @@ export async function createPark(renderer, { time = 1.4, style = 'summer', azimu
 
   // ── Ambience: Sorairo's wind, songbirds and insects. Its generative music is not built.
   const sound = makeLiveAudio({ music: false });
+  let soundState = null;   // the ambience's last state, for an export's offline render
 
   // ── The light, for the duo's own lights: the sun's direction in the duo's frame (toward
   // the sun), its colour and the ambient, linear, as Sorairo's celLight reads them
@@ -237,7 +238,7 @@ export async function createPark(renderer, { time = 1.4, style = 'summer', azimu
     sun.night = P.night
     const key = `${S.time.toFixed(2)}`
     if (key !== lastLook) { lastLook = key; sun.changed++ }
-    sound.update({ day: 1 - P.night, night: P.night, dusk: THREE.MathUtils.smoothstep(S.time, 1.6, 2.4) * (1 - THREE.MathUtils.smoothstep(S.time, 3.3, 3.8)),
+    sound.update(soundState = { day: 1 - P.night, night: P.night, dusk: THREE.MathUtils.smoothstep(S.time, 1.6, 2.4) * (1 - THREE.MathUtils.smoothstep(S.time, 3.3, 3.8)),
       wind: S.wind, leaves: 1, birdsK: 1, insects: 1, rain: 0, trail: u.uTrailOn.value, flock: birds.uniforms.uFlockOn.value, music: 0, amb: S.ambience }, shared.uTime.value)
   }
 
@@ -300,6 +301,8 @@ export async function createPark(renderer, { time = 1.4, style = 'summer', azimu
     /** The cloud cover, 0 clear to 1 overcast; 0.5 as made. */
     setClouds(c) { S.clouds = Math.max(0, Math.min(1, +c)); lastLook = ''; applyLook() },
     setSize, update, render, sound, tree, grass,
+    /** The ambience's scene state as last heard (the hour, the wind, the level), the passing flock and contrail left out: for renderAmbience. */
+    soundState() { return soundState && { ...soundState, flock: 0, trail: 0 } },
     /** A point of the park (m) as the duo's camera sees it (cm). */
     viewFrom(parkPos, parkTarget) { return [toDuo(new THREE.Vector3(...parkPos)), toDuo(new THREE.Vector3(...parkTarget))] },
     treeAt: toDuo(new THREE.Vector3(0, GROUND, 0)),
