@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171719">
+  <title>Experiment #057 - Modal Steinway</title>
+  <!--
+    Experiment #057 - a piano as data: per-note partial sets (frequency, attack
+    level, two-stage decay, unison beating) fitted from dry headless renders of
+    a reference engine's NY Steinway Model D and played back as banks of complex
+    rotators in an AudioWorklet. The counterpart of #056, which derives the
+    sound from physics; this one measures it. See modal-piano/README.md.
+  -->
+  <style>
+    :root { color-scheme: dark; --bg: #171719; --panel: #202024; --panel2: #28282e; --ink: #ece8e0; --muted: #aaa5a0; --line: #3d3b42; --gold: #e4b665; --blue: #73c6e8; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { padding: 24px; }
+    main { width: min(1120px, 100%); margin: 0 auto; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+    h1 { margin: 0; font: 400 clamp(22px, 3vw, 34px)/1.1 Georgia, serif; color: #f6e8cb; }
+    header a { color: var(--muted); text-decoration: none; font-size: 12px; }
+    .intro { max-width: 760px; margin: 6px 0 0; color: var(--muted); }
+    .toolbar, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 12px; margin-bottom: 12px; }
+    button, select, input { font: inherit; }
+    button { border: 1px solid #6d5734; border-radius: 8px; background: var(--gold); color: #20170b; padding: 8px 14px; font-weight: 650; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    select { min-height: 34px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); padding: 4px 8px; color: var(--ink); }
+    .toolbar label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+    #stats-row { margin-bottom: 12px; padding: 9px 12px; border-radius: 8px; background: #111114; color: #c9c5be; font: 12px ui-monospace, monospace; min-height: 34px; }
+    #keys { display: block; width: 100%; height: 150px; border-radius: 10px; background: #111; touch-action: none; cursor: pointer; }
+    .workspace { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 12px; margin-top: 12px; }
+    .card { padding: 14px; min-width: 0; }
+    .card h2 { margin: 0 0 10px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+    #params, .rooms { display: grid; gap: 7px; }
+    #params label, .rooms label { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(130px, 1.4fr) 48px; gap: 10px; align-items: center; color: var(--muted); }
+    #params output, .rooms output { color: var(--muted); text-align: right; font: 12px ui-monospace, monospace; }
+    #params input, .rooms input { width: 100%; }
+    input[type=range] { accent-color: var(--gold); }
+    .help { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+    kbd { border: 1px solid #55515a; border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: var(--ink); font: 11px ui-monospace, monospace; }
+    #scope { display: block; width: 100%; height: 200px; border-radius: 10px; background: #111; }
+    @media (max-width: 780px) { body { padding: 14px; } .workspace { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>#057 · Modal Steinway</h1>
+        <p class="intro">A piano as measurement: per-note partial sets — exact frequencies, attack levels, two-stage decays, unison beating — fitted from dry headless renders of a reference engine's NY Steinway Model D and played back as banks of complex rotators plus a fitted hammer thump, all in one AudioWorklet. The counterpart of <a href="056_physical_piano.html" style="color:var(--blue)">#056</a>, which derives the sound from physics; this one measures it from an engine and interpolates.</p>
+      </div>
+      <a href="README.md">← all experiments</a>
+    </header>
+
+    <div class="toolbar">
+      <button id="start">Start audio</button>
+      <label>Preset <select id="preset"></select></label>
+      <label>Velocity <input id="vel" type="range" min="1" max="127" step="1" value="96" style="width: 100px"><output id="vel-v">96</output></label>
+      <label>Song <select id="song"></select></label>
+      <button id="play" disabled>Play</button>
+      <span style="color: var(--muted)">sustain <b id="sus">off</b> · <span id="note"></span></span>
+    </div>
+    <div id="stats-row">Press Start, then play the keys, the computer keyboard (<kbd>A</kbd>–<kbd>'</kbd> chromatic from MIDI <span id="base">48</span>, Shift = +1 octave, <kbd>Space</kbd> = sustain pedal) or a MIDI keyboard. <button id="octdown" style="padding:2px 8px">oct −</button> <button id="octup" style="padding:2px 8px">oct +</button> · <span id="stats"></span></div>
+    <canvas id="keys" width="1760" height="300"></canvas>
+
+    <div class="workspace">
+      <div class="card">
+        <h2>Instrument</h2>
+        <div id="params"></div>
+        <div class="rooms">
+          <label><span>Room mix</span><input id="roomMix" type="range" min="0" max="0.5" step="0.01" value="0.12"><output>&nbsp;</output></label>
+          <label><span>Room RT60 (s)</span><input id="rt60" type="range" min="0.5" max="3" step="0.1" value="1.6"><output>&nbsp;</output></label>
+        </div>
+        <p class="help">Everything but these sliders is data: 18 fitted notes × 4 velocity layers, up to 110 partials each (~150 kB), interpolated at note-on — frequencies by partial index, the spectral envelope in Hz, velocities in dB. Brightness tilts the fitted amplitudes; attack noise scales the fitted 5-band thump; the room is a synthetic hall over the dry model.</p>
+      </div>
+      <div class="card">
+        <h2>Output</h2>
+        <canvas id="scope" width="1200" height="400"></canvas>
+        <p class="help">Blue: waveform. Amber: spectrum to 8 kHz — strike a bass note and watch the inharmonic partial comb ring past 5 kHz, then beat at sub-Hz rates as the fitted unison pairs drift in and out of phase. Staccato notes choke at the fitted damper rates; above MIDI 94 there is no damper and they ring free.</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="tonejs-midi.js"></script>
+  <script type="module" src="modal-piano/main.js"></script>
+</body>
+</html>

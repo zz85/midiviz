@@ -1,0 +1,231 @@
+// Data-driven modal piano core. Plain ES module: runs in an AudioWorklet
+// and under Node for offline verification.
+//
+// Architecture note (see README.md): the reference engine stores per-note pole
+// sets and builds waveguide loops with scattering junctions at note-on.
+// Until the pole→junction mapping is recovered, this core takes the honest data-driven path:
+// per-partial complex resonators whose {freq, amp, two-stage decay} are fitted from dry
+// headless renders of the reference engine — i.e. the same "pole data per note, interpolated"
+// shape the engine uses, synthesized directly.
+//
+// Fidelity tags: [F] fitted from the reference renders, [C] calibrated/simplified here.
+
+export const midiToHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+const RATE = (dbPerSec, fs) => Math.pow(10, -dbPerSec / 20 / fs);   // per-sample amp multiplier
+
+// minimal RBJ bandpass (constant peak gain) for the attack-noise bands
+class BP {
+  constructor(fs, fc, q) {
+    const w = (2 * Math.PI * Math.min(fc, 0.45 * fs)) / fs, al = Math.sin(w) / (2 * q), cs = Math.cos(w);
+    const a0 = 1 + al;
+    this.b0 = al / a0; this.b2 = -al / a0; this.a1 = (-2 * cs) / a0; this.a2 = (1 - al) / a0;
+    this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0;
+  }
+  tick(x) {
+    const y = this.b0 * x + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
+    this.x2 = this.x1; this.x1 = x; this.y2 = this.y1; this.y1 = y;
+    return y;
+  }
+}
+export const THUMP_BANDS = [[150, 1.0], [550, 1.2], [1800, 1.2], [5000, 1.2], [11000, 1.2]];   // [fc, Q]
+
+export class PianoModel {
+  constructor(fs, data) {
+    this.fs = fs;
+    this.data = data;
+    this.notes = data.notes.slice().sort((a, b) => a.midi - b.midi);
+    this.voices = [];
+    this.sustain = false;
+    this.params = { volume: 0.5, brightness: 0, attackNoise: 1, unison: 1 };
+  }
+
+  setParams(p) { Object.assign(this.params, p); }
+
+  // piecewise-linear over the fitted notes
+  interpNote(midi) {
+    const ns = this.notes;
+    if (midi <= ns[0].midi) return [ns[0], ns[0], 0];
+    if (midi >= ns[ns.length - 1].midi) return [ns[ns.length - 1], ns[ns.length - 1], 0];
+    let i = 0;
+    while (ns[i + 1].midi < midi) i++;
+    const t = (midi - ns[i].midi) / (ns[i + 1].midi - ns[i].midi);
+    return [ns[i], ns[i + 1], t];
+  }
+
+  velThump(rec, vel) {
+    if (!rec.thump) return null;
+    const vs = this.data.vels;
+    let j = 0;
+    while (j + 1 < vs.length - 1 && vs[j + 1] < vel) j++;
+    const t = Math.min(1.25, Math.max(0, (vel - vs[j]) / (vs[j + 1] - vs[j])));
+    const a = rec.thump[vs[j]], b = rec.thump[vs[j + 1]];
+    if (!a || !b) return a || b || null;
+    return a.map((g, i) => g + (b[i] - g) * t);
+  }
+
+  // per-partial params at (note record, velocity): interp between velocity layers
+  velLayer(rec, vel) {
+    const vs = this.data.vels;
+    let j = 0;
+    while (j + 1 < vs.length - 1 && vs[j + 1] < vel) j++;
+    const v0 = vs[j], v1 = vs[j + 1];
+    const t = Math.min(1.25, Math.max(0, (vel - v0) / (v1 - v0)));   // slight extrapolation beyond 127 cap
+    const p0 = rec.vel[v0] || [], p1 = rec.vel[v1] || [];
+    const byK = new Map();
+    for (const p of p0) byK.set(p.k, [p, null]);
+    for (const p of p1) (byK.get(p.k) || byK.set(p.k, [null, p]).get(p.k))[1] = p;
+    const out = [];
+    for (const [k, [a, b]] of byK) {
+      const pa = a || b, pb = b || a;
+      out.push({
+        k,
+        fr: (pa.fr ?? 1) + ((pb.fr ?? 1) - (pa.fr ?? 1)) * t,
+        a0: pa.a0 + (pb.a0 - pa.a0) * t,
+        d1: pa.d1 + (pb.d1 - pa.d1) * t,
+        d2: pa.d2 + (pb.d2 - pa.d2) * t,
+        tb: pa.tb + (pb.tb - pa.tb) * t,
+        br: pa.br ?? pb.br ?? 0,
+        bd: ((pa.bd ?? 0) + (pb.bd ?? 0)) / 2,
+      });
+    }
+    return out.sort((x, y) => x.k - y.k);
+  }
+
+  noteOnMidi(midi, vel = 96) {
+    const fs = this.fs;
+    const [nA, nB, t] = this.interpNote(midi);
+    // pitch: equal temperament + interpolated stretch [F]
+    const cents = nA.stretchCents + (nB.stretchCents - nA.stretchCents) * t;
+    const f0 = midiToHz(midi) * Math.pow(2, cents / 1200);
+    const B = Math.max(0, nA.B + (nB.B - nA.B) * t);
+    const pA = this.velLayer(nA, vel), pB = this.velLayer(nB, vel);
+    // The hammer+soundboard spectral shape lives in FREQUENCY, not partial index: interpolating
+    // a0 by k across two notes smears the envelope. Sample each neighbour's piecewise-linear
+    // envelopes (a0/d1/d2/tb as functions of partial frequency) at the target partial's
+    // frequency, then mix by note fraction. Frequencies themselves interp by k (string identity).
+    const envAt = (parts, f0n, f) => {
+      if (!parts.length) return null;
+      const fx = (p) => p.k * f0n * Math.sqrt(1 + (f0n === nA.f0 ? nA.B : nB.B) * p.k * p.k) * (p.fr ?? 1);
+      if (f <= fx(parts[0])) return parts[0];
+      const last = parts[parts.length - 1];
+      if (f >= fx(last)) return f > fx(last) * 1.2 ? null : last;   // don't invent highs beyond the data
+      let i = 0;
+      while (fx(parts[i + 1]) < f) i++;
+      const u = (f - fx(parts[i])) / (fx(parts[i + 1]) - fx(parts[i]));
+      const p = parts[i], q = parts[i + 1];
+      return { a0: p.a0 + (q.a0 - p.a0) * u, d1: p.d1 + (q.d1 - p.d1) * u, d2: p.d2 + (q.d2 - p.d2) * u, tb: p.tb + (q.tb - p.tb) * u,
+        br: (p.br || q.br) ? (p.br || q.br) : 0, bd: ((p.bd ?? 0) + (q.bd ?? 0)) / 2 };
+    };
+    const byKA = new Map(pA.map((p) => [p.k, p])), byKB = new Map(pB.map((p) => [p.k, p]));
+    const parts = [];
+    for (let k = 1; k <= 72; k++) {
+      const a = byKA.get(k), b = byKB.get(k);
+      const fr = a && b ? (a.fr ?? 1) + ((b.fr ?? 1) - (a.fr ?? 1)) * t : (a?.fr ?? b?.fr ?? 1);
+      const f = k * f0 * Math.sqrt(1 + B * k * k) * fr;
+      if (f > fs * 0.47 || f > 19500) break;
+      const eA = envAt(pA, nA.f0, f), eB = envAt(pB, nB.f0, f);
+      if (!eA && !eB) continue;
+      const ea = eA || eB, eb = eB || eA;
+      const a0 = ea.a0 + (eb.a0 - ea.a0) * t + this.params.brightness * Math.log2(Math.max(1, f / f0)) * 1.5;
+      if (a0 < -90) continue;
+      const base = {
+        amp: Math.pow(10, a0 / 20),
+        g1: RATE(ea.d1 + (eb.d1 - ea.d1) * t, fs),
+        g2: RATE(ea.d2 + (eb.d2 - ea.d2) * t, fs),
+        nb: Math.floor((ea.tb + (eb.tb - ea.tb) * t) * fs),
+      };
+      // unison beating: the engine runs 1-3 coupled string loops per note; a fitted partial with
+      // modulation {br Hz, bd dBpp} becomes two rotators at f ± br/2 with amplitude ratio m [F]
+      const bd = (((ea.bd ?? 0) + ((eb.bd ?? 0))) / 2) * this.params.unison;
+      const br = ea.br || eb.br || 0;
+      if (bd > 1.5 && br > 0.1 && f > 20) {
+        // the fitted decay line runs through the *average* of the beating envelope, so
+        // normalize the pair to equal average power (else beating double-counts the dip)
+        const D = Math.pow(10, Math.min(bd, 14) / 20);
+        const m = (D - 1) / (D + 1);
+        const norm = (1 + m) / Math.sqrt(1 + m * m);
+        parts.push({ ...base, f: f - br / 2, amp: (base.amp / (1 + m)) * norm });
+        parts.push({ ...base, f: f + br / 2, amp: ((base.amp * m) / (1 + m)) * norm });
+      } else {
+        parts.push({ ...base, f });
+      }
+    }
+    const dRel = (nA.dRel ?? 70) + ((nB.dRel ?? 70) - (nA.dRel ?? 70)) * t;
+    // attack noise ("thump"): fitted band gains, exp decay ~22 ms [F]
+    const thA = this.velThump(nA, vel), thB = this.velThump(nB, vel);
+    const thump = thA && thB ? thA.map((g, i) => g + (thB[i] - g) * t) : (thA || thB);
+    const n = parts.length;
+    const v = {
+      midi, n, age: 0, released: false,
+      gRel: dRel > 0 ? RATE(Math.max(dRel, 45), fs) : null,   // null = no damper (top octave) [F]
+      re: new Float64Array(n), im: new Float64Array(n),
+      cr: new Float64Array(n), ci: new Float64Array(n),
+      amp: new Float64Array(n), g1: new Float64Array(n), g2: new Float64Array(n),
+      nb: new Int32Array(n),
+      energy: 1,
+      thump: thump && this.params.attackNoise > 0
+        ? { amp: thump.map((g) => this.params.attackNoise * Math.pow(10, g / 20)),
+            bp: THUMP_BANDS.map(([fc, q]) => new BP(fs, fc, q)),
+            g: Math.exp(-1 / (0.022 * fs)), env: 1, n: Math.floor(0.12 * fs) }
+        : null,
+    };
+    for (let i = 0; i < n; i++) {
+      const w = (2 * Math.PI * parts[i].f) / fs;
+      v.cr[i] = Math.cos(w); v.ci[i] = Math.sin(w);
+      v.re[i] = 1; v.im[i] = 0;                       // phase 0 at strike [C]
+      v.amp[i] = parts[i].amp;
+      v.g1[i] = parts[i].g1; v.g2[i] = parts[i].g2; v.nb[i] = parts[i].nb;
+    }
+    // retrigger: kill existing voice on same key (hammer re-strike) [C]
+    this.voices = this.voices.filter((q) => q.midi !== midi);
+    this.voices.push(v);
+  }
+
+  noteOffMidi(midi) {
+    for (const v of this.voices) if (v.midi === midi) v.pendingRelease = true;
+    if (!this.sustain) for (const v of this.voices) if (v.midi === midi) v.released = true;
+  }
+
+  setSustain(on) {
+    this.sustain = on;
+    if (!on) for (const v of this.voices) if (v.pendingRelease) v.released = true;
+  }
+
+  process(out, nFrames) {
+    out.fill(0, 0, nFrames);
+    const vol = this.params.volume;
+    for (const v of this.voices) {
+      let e = 0;
+      for (let i = 0; i < v.n; i++) {
+        let re = v.re[i], im = v.im[i], a = v.amp[i];
+        const cr = v.cr[i], ci = v.ci[i];
+        let g = v.age < v.nb[i] ? v.g1[i] : v.g2[i];
+        if (v.released && v.gRel !== null && v.gRel < g) g = v.gRel;
+        const fade = Math.min(96, Math.floor(0.002 * this.fs));   // 2 ms attack ramp [C]
+        for (let s = 0; s < nFrames; s++) {
+          const nre = re * cr - im * ci;
+          im = re * ci + im * cr;
+          re = nre;
+          const env = v.age + s < fade ? (v.age + s) / fade : 1;
+          out[s] += a * env * im * vol;
+          a *= g;
+        }
+        v.re[i] = re; v.im[i] = im; v.amp[i] = a;
+        e += a * a;
+      }
+      if (v.thump && v.age < v.thump.n) {
+        const th = v.thump;
+        for (let s = 0; s < nFrames && v.age + s < th.n; s++) {
+          const w = (Math.random() * 2 - 1) * th.env;
+          th.env *= th.g;
+          let y = 0;
+          for (let b = 0; b < th.bp.length; b++) y += th.amp[b] * th.bp[b].tick(w);
+          out[s] += y * vol;
+        }
+      }
+      v.age += nFrames;
+      v.energy = e;
+    }
+    this.voices = this.voices.filter((v) => v.energy > 1e-12 || v.age < this.fs * 0.3);
+  }
+}
