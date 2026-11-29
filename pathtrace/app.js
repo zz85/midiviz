@@ -1540,7 +1540,7 @@ export async function boot(plug = {}) {
     const K = (url, el = url, more = {}) => ({ key: el, el, url, ...more })
     const outfitBase = f => s => OUTFITS[s.outfit]?.[f]
     const settings = createSettings([
-      { id: 'piano', label: 'Piano', items: [K('piano', 'pianoType', { reload: true }), K('finish'), K('lid'), K('scene', 'stageSet')] }, ...stageSets.sections,
+      { id: 'piano', label: 'Piano', items: [K('piano', 'pianoType', { reload: true }), K('finish'), K('lid'), K('scene', 'stageSet')] }, ...stageSets.sections, ...inscene.sections,
       { id: 'wardrobe', label: 'Outfit', items: [
         K('outfit'), K('dress', 'dressStyle', { base: outfitBase('dress') }), K('slit', 'slit', { base: outfitBase('slit') }), K('fabric', 'fabric', { base: outfitBase('fabric') }),
         K('dcol', 'dressColor', { base: outfitBase('color') }), K('shoes', 'shoeStyle', { base: outfitBase('shoes') }), K('hair', 'hairStyle', { base: outfitBase('hair') }), K('hcol', 'hairColor', { base: outfitBase('hairColor') }),
@@ -1793,7 +1793,8 @@ export async function boot(plug = {}) {
     const lens = (w, hh) => { camera.aspect = w / hh; camera.zoom = Math.max(0.55, Math.min(1, camera.aspect / 1.6)); camera.updateProjectionMatrix(); bokeh.uniforms.aspect.value = camera.aspect }
     function drawStacked(t, dt, live) {
       const { x: w, y: h } = renderer.getSize(_sz), [ht, hb] = stackHs(h)
-      const draw = () => stageSets.draw() || !GPU && LOWQ && !bokeh.enabled && !bloom.enabled && !$('filmGrain').checked ? renderer.render(scene, camera) : composer.render()
+      // (a takeover set, the park or the lake, draws the half itself: the parentheses keep the page's render from drawing over it)
+      const draw = () => stageSets.draw() || (!GPU && LOWQ && !bokeh.enabled && !bloom.enabled && !$('filmGrain').checked ? renderer.render(scene, camera) : composer.render())
       const aspect0 = camera.aspect, zoom0 = camera.zoom, bokehOn = bokeh.enabled
       renderer.setScissorTest(true)
       lens(w, ht)
@@ -2037,6 +2038,16 @@ export async function boot(plug = {}) {
         recycleEvery: params.has('ptrecycle') ? +params.get('ptrecycle') : undefined,
       }) : null
       try {
+        // the park's wind, birds and insects (Birds and wind), rendered offline and mixed in after the hall,
+        // as on #032: they are outdoors, so the room's reverb doesn't take them
+        let parkAmb = null
+        const parkState = stageSets.activeId() === 'park' ? stageSets.active()?.park?.soundState?.() : null
+        if ($('exAudio').checked && parkState && settings.get('parkAmb') && parkState.amb > 0) {
+          $('exStatus').textContent = 'Recording the park\'s birds and wind…'
+          const { renderAmbience } = await import('../park/audio.js')
+          parkAmb = await renderAmbience(parkState, (clipB - clipA) + tailS + (leadS || 0) + 8, { sampleRate: 48000 })
+        }
+        const withPark = fx => !parkAmb ? fx : (data, n, sr) => { fx?.(data, n, sr); parkAmb(data, n) }
         const xo = {
           frameSource: ptv?.frame || (GPU ? () => live.picture() : undefined),
           stage: stageAdapter,
@@ -2048,7 +2059,7 @@ export async function boot(plug = {}) {
           bitrate: defaultBitrate(width, height, fps),
           audio: $('exAudio').checked, fadeOut: fadeS,
           audioOpts: { vendorPath, soundfonts: [$('sf').value], volume: 1, convertSF3: engine._backend?._convertSF3 ? d => engine._backend._convertSF3(d) : null },
-          audioFx: (fx => !asShort ? fx : shortFades(fx, clipA - 0.1, Math.min(song.duration + tailS, clipB + tailS)))(offlineHall($('room').value === 'dry' ? null : acousticParams(hallSettings()), 48000, { volume: +$('vol').value })),
+          audioFx: (fx => !asShort ? fx : shortFades(fx, clipA - 0.1, Math.min(song.duration + tailS, clipB + tailS)))(withPark(offlineHall($('room').value === 'dry' ? null : acousticParams(hallSettings()), 48000, { volume: +$('vol').value }))),
           tour: null,
           // the card holds ~1 s, then the music starts and the card fades over
           // 3.5 s while the scene focuses in underneath it
