@@ -138,6 +138,9 @@ function hasAlpha(tex) {
   return clear > 64 * 64 * 0.02
 }
 
+// the nipples under a community dress or top (character.js holdBody)
+const FLAT_NIPPLES = { nipplePoint: -1 }
+
 export async function createCommunity(ch, key, { color = null } = {}) {
   const entry = ch.meta.community.find(e => e.key === key)
   if (!entry) throw new Error('no community asset ' + key)
@@ -176,6 +179,11 @@ export async function createCommunity(ch, key, { color = null } = {}) {
     // the skin the fabric lies over (the author's group and what lies near
     // the fabric): kept and sunk under it (shell.js coverBody), or with
     // ?skin=hide hidden, as before (only what the fabric covers: coveredBy)
+    // a dress or a top over the bust: the nipples flattened while it is worn.
+    // These garments were fitted to MakeHuman's base mesh, and a nipple's tip
+    // where a neckline crosses it stood out past the fabric's edge, uncovered
+    // and unsunk. Before the rays, so they measure the flat skin
+    if (entry.kind === 'dress' || entry.kind === 'top') ch.holdBody?.(hideKey, FLAT_NIPPLES)
     const near = [...new Set([...marked, ...underGarment(ch, mesh.geometry, marked)])]
     // (and up to its edges: the rays decide what it covers)
     if (keepSkin()) coverBody(ch, hideKey, mesh.geometry, [...new Set([...near, ...underGarment(ch, mesh.geometry, near, { rings: 0, reach: 2.5 })])])
@@ -218,7 +226,7 @@ export async function createCommunity(ch, key, { color = null } = {}) {
     update(dt = 1 / 60) { if (cloth) cloth.update(dt, object.visible); else mesh.visible = object.visible; if (cap) cap.visible = object.visible },
     dispose() {
       cloth?.dispose()
-      if (hidden) { hideBody(ch, hideKey, null); coverBody(ch, hideKey, null) }
+      if (hidden) { hideBody(ch, hideKey, null); coverBody(ch, hideKey, null); ch.holdBody?.(hideKey, null) }
       for (const m of [mesh, cap]) if (m) { m.removeFromParent(); m.geometry.dispose() }
       cap?.material.dispose(); mat.dispose(); map?.dispose(); normalMap?.dispose(); grey?.dispose()
     },

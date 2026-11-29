@@ -511,7 +511,7 @@ export function coveredBy(ch, gg, tris, { reach = 12 } = {}) {
 // outline and the path tracers' snapshot see the same skin, and the smooth
 // (subdivided) body follows.
 export const SINK_CM = 0.8
-const DEEPEST = 8, CLEAR = 1.5, INSIDE = 3   // cm: the deepest sink, the skin's least depth under a garment that lies inside it, and how far in a community garment is looked for
+const DEEPEST = 8, CLEAR = 1.5, INSIDE = 3, CLEAR_IN = 0.3   // cm: the deepest sink, the skin's least depth under a garment that lies inside it, how far in a community garment is looked for, and the skin's depth under one found there
 export const keepSkin = () => typeof location === 'undefined' || new URLSearchParams(location.search).get('skin') !== 'hide'
 export function coverBody(ch, key, gg, tris, { reach = 4, depth = SINK_CM, fade = 2, rays = true, bare = null } = {}) {
   const g = ch.parts.body.geometry, P = g.attributes.position.array, N = g.attributes.normal.array, NV = P.length / 3
@@ -576,16 +576,18 @@ export function coverBody(ch, key, gg, tris, { reach = 4, depth = SINK_CM, fade 
     if (hits.some(h => h.face && h.face.normal.dot(dir) * h.object.userData.out > 0.2)) { depthOf[w] = depth; continue }
     // or the garment lies a little inside the skin (a community dress fitted
     // to the base mesh, which the nipples' tips stand out of): the skin sinks
-    // CLEAR below it. Only INSIDE cm in, short of the far side of an arm
+    // CLEAR_IN below it. The fabric is already in front there, so a few mm
+    // keep it in front; CLEAR's 1.5 cm opened a gap at a neckline's edge that
+    // showed the dress's inside. Only INSIDE cm in, short of the far side of an arm
     o.set(at(v, 0), at(v, 1), at(v, 2)).addScaledVector(dir, 0.05)
     hits.length = 0; ray.set(o, dir.negate()); ray.far = INSIDE; ray.intersectObjects(meshes, false, hits); dir.negate(); ray.far = reach
     const h = hits.find(h => h.face && h.face.normal.dot(dir) * h.object.userData.out > 0.2)
-    if (h) depthOf[w] = need[w] = Math.max(depth, CLEAR + h.distance - 0.05)
+    if (h) depthOf[w] = need[w] = Math.max(depth, CLEAR_IN + h.distance - 0.05)
   }
-  // fade to the garment's edge: each pass takes a vertex down to the mean of
-  // its neighbours where that is lower, so the dip has no step at its rim
   const nb = Array.from({ length: groups.length }, () => new Set())
   for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) { const a = wid[idx[t + k]], b = wid[idx[t + (k + 1) % 3]]; if (a !== b) { nb[a].add(b); nb[b].add(a) } }
+  // fade to the garment's edge: each pass takes a vertex down to the mean of
+  // its neighbours where that is lower, so the dip has no step at its rim
   for (let pass = 0; pass < fade; pass++) {
     const next = depthOf.slice()
     for (let w = 0; w < groups.length; w++) { if (!depthOf[w]) continue; let s = 0; for (const u of nb[w]) s += depthOf[u]; const m = s / (nb[w].size || 1); if (m < next[w]) next[w] = m }
@@ -606,7 +608,9 @@ export function coverBody(ch, key, gg, tris, { reach = 4, depth = SINK_CM, fade 
   // fabric over them closes the hole
   const hid = []
   if (!rays) { const inner = w => depthOf[w] >= depth - 1e-4; for (const t of tris) if (inner(wid[idx[t]]) && inner(wid[idx[t + 1]]) && inner(wid[idx[t + 2]])) hid.push(t) }
-  else for (const t of tris) if (need[wid[idx[t]]] || need[wid[idx[t + 1]]] || need[wid[idx[t + 2]]]) hid.push(t)
+  // (all three corners under the fabric: a triangle with a corner outside
+  // reaches past the garment's edge, and its hole shows the garment's inside)
+  else { const inner = w => need[w]; for (const t of tris) if (inner(wid[idx[t]]) && inner(wid[idx[t + 1]]) && inner(wid[idx[t + 2]])) hid.push(t) }
   hideBody(ch, 'deep:' + key, hid.length ? hid : null)
   return applySinks(ch)
 }

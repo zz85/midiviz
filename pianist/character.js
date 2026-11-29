@@ -179,13 +179,16 @@ export async function loadCharacter(base = new URL('./assets/', import.meta.url)
   const morphed = new Set(), face = Object.fromEntries((meta.faceMorphs || []).map(k => [k, 0]))
   // body sliders (build-character.mjs bodyMorphs: the breast), -1..1: morph <key>+ or <key>- at |w|
   const body = Object.fromEntries((meta.bodyMorphs || []).map(k => [k, 0]))
+  // caps on the sliders while a garment is worn (holdBody): each key at most the lowest cap held
+  const holds = new Map()
+  const bodyNow = () => { const b = { ...body }; for (const c of holds.values()) for (const [k, x] of Object.entries(c)) if (k in b) b[k] = Math.min(b[k], x); return b }
   function morphGeometry(g) {
     const a = g.attributes.position.array
     a.set(g.userData.rest)
-    const sg = w => (w > 0 ? '+' : '-')
-    const ws = [...Object.entries(face), ...Object.entries(body).map(([k, w]) => [k + sg(w), Math.abs(w)]),
+    const sg = w => (w > 0 ? '+' : '-'), bw = bodyNow()
+    const ws = [...Object.entries(face), ...Object.entries(bw).map(([k, w]) => [k + sg(w), Math.abs(w)]),
       // (the corners of a pair's grid, as MakeHuman blends its breast macro: build-character.mjs)
-      ...(meta.bodyCorners || []).map(([a, b]) => [a + sg(body[a]) + b + sg(body[b]), Math.abs(body[a] * body[b])])]
+      ...(meta.bodyCorners || []).map(([a, b]) => [a + sg(bw[a]) + b + sg(bw[b]), Math.abs(bw[a] * bw[b])])]
     for (const [k, w] of ws) {
       const m = w && g.userData.morphs[k]; if (!m) continue
       const { index: I, delta: D } = m
@@ -230,7 +233,7 @@ export async function loadCharacter(base = new URL('./assets/', import.meta.url)
         // (16-bit deltas times their morph's scale, build-character.mjs; or 32-bit floats)
         delta: flip(m.scale ? Float32Array.from(arr(Int16Array, m.delta, name), x => x * m.scale) : arr(Float32Array, m.delta, name).slice()) }]))
       morphed.add(g); g.addEventListener('dispose', () => morphed.delete(g))
-      if ([...Object.values(face), ...Object.values(body)].some(w => w)) morphGeometry(g)
+      if ([...Object.values(face), ...Object.values(bodyNow())].some(w => w)) morphGeometry(g)
     }
     return g
   }
@@ -297,6 +300,17 @@ export async function loadCharacter(base = new URL('./assets/', import.meta.url)
     for (const k of Object.keys(body)) body[k] = THREE.MathUtils.clamp(w[k] ?? body[k], -1, 1)
     for (const g of morphed) morphGeometry(g)
   }
+  /** Caps on the body sliders while a garment is worn, under its own key:
+   * holdBody(key, { nipplePoint: -1 }) keeps each slider at most that until
+   * holdBody(key, null). The sliders' own values (`body`) stay as set. */
+  function holdBody(key, caps) {
+    const before = JSON.stringify(bodyNow())
+    if (caps) holds.set(key, caps); else holds.delete(key)
+    if (JSON.stringify(bodyNow()) === before) return
+    for (const g of morphed) morphGeometry(g)
+    const sm = parts.body?.smooth, g = parts.body?.geometry
+    if (sm && g) sm.update(g.attributes.position.array, g.attributes.normal.array)
+  }
   // Skin: MakeHuman's young women's skins (skin.jpg is caucasian; skin_<key>.jpg)
   const skins = { caucasian: skinMap }
   async function setSkin(key) {
@@ -306,7 +320,7 @@ export async function loadCharacter(base = new URL('./assets/', import.meta.url)
     return true
   }
   return { group, skeleton, bones, byName, restWorld, meshes, materials: { skin, eye, brow, lash }, meta, parts, joints, addPart, ensurePart, loadTexture: tex, baseUrl: base,
-    setFace, get face() { return { ...face } }, faceMorphs: Object.keys(face), setBody, get body() { return { ...body } }, bodyMorphs: Object.keys(body), setSkin,
+    setFace, get face() { return { ...face } }, faceMorphs: Object.keys(face), setBody, holdBody, get body() { return { ...body } }, bodyMorphs: Object.keys(body), setSkin,
     /** a raw array of a part (e.g. a garment's deleteVerts) */
     partArray: (name, field, T) => meta.parts[name]?.[field] ? arr(T, meta.parts[name][field], name).slice() : null }
 }
