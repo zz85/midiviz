@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- The candlelit chamber alone, close on its candles, for candles/test/shoot.mjs:
+     ?flames=shader|flipbook|classic &view=close|tier|wide &t=<seconds, frozen> -->
+<html><head><meta charset="utf-8"><title>Candle flames</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }</script>
+</head><body><script type="module">
+import * as THREE from 'three'
+import { buildCandleChamber, candleEnvironment, CANDLE } from '../../pathtrace/candle-chamber.js'
+const q = new URLSearchParams(location.search)
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight)
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1
+document.body.appendChild(renderer.domElement)
+const scene = new THREE.Scene(); scene.background = new THREE.Color(CANDLE.background)
+const pmrem = new THREE.PMREMGenerator(renderer), env = candleEnvironment(THREE)
+scene.environment = pmrem.fromScene(env.scene, env.sigma, 1, env.far).texture; scene.environmentIntensity = 0.55
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x180d08, roughness: 0.8 }))
+floor.rotation.x = -Math.PI / 2; scene.add(floor)
+const set = buildCandleChamber(THREE, false); scene.add(set.root)
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 1, 6000)
+// (the set is turned a quarter: its back wall at -x, the rear tiers along it)
+const views = { close: [[-210, 32, 60], [-320, 22, 30]], tier: [[-120, 60, 0], [-380, 25, 0]], wide: [[420, 180, 0], [-200, 60, 0]] }
+const view = q.get('view') || 'close'
+if (view === 'macro') {
+  // one front candle (the last one placed, nearest the hall), filling the frame
+  set.root.updateMatrixWorld(true)
+  const c = set.flames.at(+(q.get('i') || 299)), p = set.root.localToWorld(new THREE.Vector3(c.x, c.top + 1.6, c.z))
+  camera.fov = 20; camera.position.copy(p).add(new THREE.Vector3(26, 2, 6)); camera.lookAt(p); camera.updateProjectionMatrix()
+} else { const [pos, at] = views[view]; camera.position.set(...pos); camera.lookAt(...at) }
+const t0 = performance.now(), frozen = q.has('t') ? +q.get('t') : null
+window.__frame = t => { set.update(0, t); renderer.render(scene, camera) }
+window.__mode = () => set.flames.mode
+function loop() { if (frozen == null) window.__frame((performance.now() - t0) / 1000); requestAnimationFrame(loop) }
+if (frozen != null) window.__frame(frozen)
+loop(); window.__ready = true
+</script></body></html>

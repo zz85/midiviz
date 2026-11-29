@@ -5,7 +5,8 @@
 // its light colours), kept here so #045 does not depend on that file while it
 // is being worked on. If the two diverge, that file is the original.
 //
-//   const set = buildCandleChamber(THREE, lowQuality)   // { root, update(dt, time) }
+//   const set = buildCandleChamber(THREE, lowQuality, { gpu, flameMode })   // { root, update(dt, time), flames, setFlames(mode) }
+//   (the flames, wax, wicks and draughts: candles/flames.js; flameMode or ?flames= shader | flipbook | classic)
 //   const env = candleEnvironment(THREE)                // { scene, sigma, far }: the panels, for PMREM and the path tracers
 //
 // Turned a quarter round from #030's (FACING): #030 puts the back wall across
@@ -14,6 +15,7 @@
 // (+x, the audience side, az 90 in pianist/director.js) and the wall behind
 // the piano's spine (-x): here the wall, the candle tiers and the panels'
 // glow are there, and the side candles in front of the keyboard and past the tail.
+import { createCandleFlames, waxCandles, wicks, DEFAULTS as FLAME_DEFAULTS } from '../candles/flames.js'
 export const FACING = Math.PI / 2
 //   CANDLE: background, environment intensity, and #030's candle and concert light rigs
 
@@ -58,7 +60,7 @@ export function candleEnvironment(THREE) {
   return { scene: s, sigma: 0.025, far: 5000 }
 }
 
-export function buildCandleChamber(THREE, lowQuality = false) {
+export function buildCandleChamber(THREE, lowQuality = false, { gpu = false, flameMode = null } = {}) {
   const root = new THREE.Group(); root.name = 'stage-candlelit-chamber'
   root.rotation.y = FACING
   const stone = new THREE.MeshStandardMaterial({ color: 0x351812, roughness: 0.82, metalness: 0.02, emissive: 0x100403, emissiveIntensity: 0.7 })
@@ -87,27 +89,25 @@ export function buildCandleChamber(THREE, lowQuality = false) {
   }
   // Small wall sconces reveal the arches in wide shots without washing the
   // chamber. They are practicals, not substitutes for the pianist's key.
-  for (const [index, x] of [-330, 0, 330].entries()) {
+  const sconces = [-330, 0, 330].map((x, index) => {
     const bracket = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.2, 15, 8), trim)
     bracket.position.set(x, 185, -466); root.add(bracket)
-    const flame = new THREE.Mesh(new THREE.SphereGeometry(2.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff9f45, toneMapped: false }))
-    flame.scale.y = 2.2; flame.position.set(x, 196, -464); root.add(flame)
     const light = new THREE.PointLight(0xff7b36, 52, 190, 2)
     light.position.set(x, 200, -448); light.userData.phase = index * 2.1; root.add(light)
-  }
+    return { x, light }
+  })
 
   // (#030: 220; a few more here, and a third group in front, so the candles
   // stand round the piano on every side but the wall's)
-  const count = lowQuality ? 160 : 300, random = seeded(30)
-  const waxGeometry = new THREE.CylinderGeometry(0.72, 0.92, 1, 8)
-  const wax = new THREE.InstancedMesh(waxGeometry, new THREE.MeshStandardMaterial({ color: 0xf1cda0, roughness: 0.78 }), count)
-  const flameGeometry = new THREE.SphereGeometry(0.75, 7, 5)
-  const flameMaterial = new THREE.MeshBasicMaterial({ color: 0xffbd61, toneMapped: false })
-  const flames = new THREE.InstancedMesh(flameGeometry, flameMaterial, count)
+  const count = lowQuality ? 160 : 300, random = seeded(30), look = seeded(31)   // (look: the new details' own, so the candles stand where they did)
+  // the flames (candles/flames.js): drawn cards, a flipbook or the old ellipsoids;
+  // the sconces' three after the candles'
+  const flames = createCandleFlames(THREE, { count: count + sconces.length, mode: flameMode, gpu, lowQuality })
+  const { wax, aGlow, tint, glow: waxGlow } = waxCandles(THREE, count)
+  wax.material.userData.glow = waxGlow
+  const wick = wicks(THREE, count)
   const matrix = new THREE.Matrix4(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3()
-  const flamePositions = new Float32Array(count * 3)
-  // each flame's own flicker: [x, y, z, width, height, phase, rate]
-  const flameParts = new Float32Array(count * 7)
+  const flamePositions = new Float32Array((count + sconces.length) * 3)
   for (let i = 0; i < count; i++) {
     let x, z, front = false
     if (i < count * 0.5) {
@@ -128,14 +128,19 @@ export function buildCandleChamber(THREE, lowQuality = false) {
     const baseY = z < -370 ? 18 : z < -300 ? 9 : 0
     const height = front ? 5 + random() * 11 : 8 + random() * 19, radius = 0.78 + random() * 0.58
     scale.set(radius, height, radius); matrix.compose(new THREE.Vector3(x, baseY + height / 2, z), quaternion, scale); wax.setMatrixAt(i, matrix)
-    const fy = baseY + height + 1.4
-    scale.set(radius * 0.82, 3.1 + random(), radius * 0.82); matrix.compose(new THREE.Vector3(x, fy, z), quaternion, scale); flames.setMatrixAt(i, matrix)
-    flamePositions.set([x, fy, z], i * 3)
-    flameParts.set([x, fy, z, scale.x, scale.y, random() * Math.PI * 2, 0.8 + 0.5 * random()], i * 7)
+    tint(i, look)
+    const top = baseY + height, fw = 1.4 * radius, fh = 3.1 + 1.1 * random(); random(); random()   // (the old flame's phase and rate)
+    flames.place(i, x, top, z, fw, fh); wick.place(i, x, top, z, look)
+    flamePositions.set([x, top + 0.15 + 0.42 * fh, z], i * 3)
   }
-  wax.instanceMatrix.needsUpdate = flames.instanceMatrix.needsUpdate = true
-  wax.castShadow = false; wax.receiveShadow = true; flames.renderOrder = 4
-  root.add(wax, flames)
+  sconces.forEach(({ x }, j) => { flames.place(count + j, x, 192, -464, 2.4, 7.5); flamePositions.set([x, 195, -464], (count + j) * 3) })
+  flames.done()
+  wax.instanceMatrix.needsUpdate = wick.mesh.instanceMatrix.needsUpdate = true; wax.instanceColor.needsUpdate = true
+  wax.castShadow = false; wax.receiveShadow = true
+  root.add(wax, wick.mesh, flames.group)
+  // the lights take their brightness from the flames round them
+  const nearOf = ([px, , pz], reach) => { const out = []; for (let i = 0; i < count; i++) { const dx = flamePositions[i * 3] - px, dz = flamePositions[i * 3 + 2] - pz; if (dx * dx + dz * dz < reach * reach) out.push(i) } return out }
+  const mean = list => { let s = 0; for (const i of list) s += flames.flicker[i]; return list.length ? s / list.length : 1 }
 
   // Soft sprites around every flame provide the luminous mass that real candle
   // clusters have on camera. The small solid mesh remains the hot core.
@@ -146,7 +151,7 @@ export function buildCandleChamber(THREE, lowQuality = false) {
   gg.fillStyle = glowGradient; gg.fillRect(0, 0, 64, 64)
   const glowGeometry = new THREE.BufferGeometry(); glowGeometry.setAttribute('position', new THREE.BufferAttribute(flamePositions, 3))
   // (each glow's brightness, per point: its flame's flicker)
-  const glowShade = new Float32Array(count * 3).fill(1)
+  const glowShade = new Float32Array((count + sconces.length) * 3).fill(1)
   glowGeometry.setAttribute('color', new THREE.BufferAttribute(glowShade, 3))
   const glowMaterial = new THREE.PointsMaterial({ color: 0xffb05b, size: 11, vertexColors: true, map: new THREE.CanvasTexture(glowCanvas), transparent: true, opacity: 0.58, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
   const flameGlows = new THREE.Points(glowGeometry, glowMaterial); flameGlows.renderOrder = 3; root.add(flameGlows)
@@ -154,7 +159,7 @@ export function buildCandleChamber(THREE, lowQuality = false) {
   const glowPositions = [[-260, 48, -335], [260, 48, -335], [-350, 42, 20], [350, 42, 15], [75, 32, 225]]
   const glowLights = glowPositions.map((position, index) => {
     const light = new THREE.PointLight(0xff843f, 82, 270, 2)
-    light.position.set(...position); light.userData.phase = index * 1.7; root.add(light); return light
+    light.position.set(...position); light.userData.phase = index * 1.7; light.userData.near = nearOf(position, 160); root.add(light); return light
   })
   const poolCanvas = document.createElement('canvas'); poolCanvas.width = poolCanvas.height = 128
   const pg = poolCanvas.getContext('2d'), poolGradient = pg.createRadialGradient(64, 64, 0, 64, 64, 64)
@@ -165,22 +170,25 @@ export function buildCandleChamber(THREE, lowQuality = false) {
     const pool = new THREE.Mesh(new THREE.CircleGeometry(radius, 40), new THREE.MeshBasicMaterial({ color: 0xb84a20, alphaMap: poolAlpha, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }))
     pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.35, z); root.add(pool)
   }
+  let lightGain = 1
+  glowMaterial.size = 11 * flames.size; glowMaterial.opacity = Math.min(1, 0.58 * flames.brightness)
   return {
     root,
+    flames,
+    setFlames: mode => flames.setMode(mode),
+    // size and brightness, 1 as made: the halos grow with both, the room's light
+    // with the brightness's square root (a flame twice as bright doesn't light the room twice)
+    setFlameSize(k) { flames.setSize(k); glowMaterial.size = 11 * flames.size },
+    setFlameBrightness(k) { flames.setBrightness(k); glowMaterial.opacity = Math.min(1, 0.58 * flames.brightness); lightGain = Math.sqrt(flames.brightness / FLAME_DEFAULTS.brightness); if (wax.material.userData.glow) wax.material.userData.glow.value = 2.6 * flames.brightness / FLAME_DEFAULTS.brightness },
     update(_dt, time) {
-      for (const light of glowLights) light.intensity = 80 + Math.sin(time * 2.7 + light.userData.phase) * 7 + Math.sin(time * 6.1 + light.userData.phase) * 3
-      // every flame on its own: its own phase and rate, a slow wander and a
-      // quicker shiver, taller as it brightens, its glow with it
-      const m = matrix, p = new THREE.Vector3(), sc = scale
-      for (let i = 0; i < count; i++) {
-        const o = i * 7, ph = flameParts[o + 5], k = flameParts[o + 6]
-        const f = Math.sin(time * 3.1 * k + ph) * 0.06 + Math.sin(time * 7.9 * k + 2.3 * ph) * 0.035 + Math.sin(time * 13.7 * k + 4.1 * ph) * 0.015
-        p.set(flameParts[o], flameParts[o + 1] + f * flameParts[o + 4] * 0.5, flameParts[o + 2])
-        sc.set(flameParts[o + 3] * (1 - 0.4 * f), flameParts[o + 4] * (1 + f), flameParts[o + 3] * (1 - 0.4 * f))
-        flames.setMatrixAt(i, m.compose(p, quaternion, sc))
-        glowShade[i * 3] = glowShade[i * 3 + 1] = glowShade[i * 3 + 2] = 1 + 1.6 * f
-      }
-      flames.instanceMatrix.needsUpdate = true
+      flames.update(time)
+      const F = flames.flicker
+      // (the sum of many flames flickers less than one: a group's mean, pulled back towards 1)
+      for (const light of glowLights) light.intensity = lightGain * 82 * (1 + 2.2 * (mean(light.userData.near) - 1))
+      sconces.forEach(({ light }, j) => { light.intensity = lightGain * 52 * F[count + j] })
+      for (let i = 0; i < F.length; i++) glowShade[i * 3] = glowShade[i * 3 + 1] = glowShade[i * 3 + 2] = F[i]
+      for (let i = 0; i < count; i++) aGlow.array[i] = F[i]
+      aGlow.needsUpdate = true
       glowGeometry.attributes.color.needsUpdate = true
     },
   }

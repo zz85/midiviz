@@ -122,7 +122,8 @@ function convertMaterial(m, seen, skipped, keep = null) {
   if (seen.has(m)) return seen.get(m)
   const prev = keep?.get(m) ?? null
   let out = null
-  if (m.colorWrite === false || m.visible === false) out = null
+  // (traceOnly: drawn for the tracers alone, such as the candle chamber's flame cores under its shader flames)
+  if ((m.colorWrite === false && !m.userData.traceOnly) || m.visible === false) out = null
   else if (m.isMeshStandardMaterial) {
     out = prev?.type === m.type ? prev.copy(m) : m.clone()
     out.onBeforeCompile = () => {}; out.customProgramCacheKey = () => ''
