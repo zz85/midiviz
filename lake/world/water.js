@@ -375,6 +375,27 @@ void main() {
 }
 `;
 
+// (midiviz, local change) The water's mesh: in place of Afterglow's single quad W.size across, a
+// disc of rings from 1 m out, each 1.25 times the last, to the quad's corners. The shader finds
+// each pixel's water point from the camera's ray (ag_waterPoint), so the mesh gives only coverage
+// and depth; but one 120 km triangle clipped at a 2 cm near plane (the pianist pages' close shots)
+// leaves its depth near the lens wrong by more than her distance from it, and the water then
+// hid her and the piano in front of it. Small triangles near the camera keep the depth exact.
+function waterGeometry(size, seg = 64) {
+  const R = size / Math.SQRT2, radii = [0]
+  for (let r = 1; r < R; r *= 1.25) radii.push(r)
+  radii.push(R)
+  const pos = [], idx = []
+  radii.forEach((r, i) => {
+    for (let j = 0; j <= seg; j++) { const t = j / seg * Math.PI * 2; pos.push(r * Math.cos(t), r * Math.sin(t), 0) }
+    if (i) for (let j = 0; j < seg; j++) { const a = (i - 1) * (seg + 1) + j, b = i * (seg + 1) + j; idx.push(a, b, b + 1, a, b + 1, a + 1) }
+  })
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => k % 3 === 2 ? 1 : 0), 3))
+  g.setIndex(idx)
+  return g
+}
 export function makeWater(P, shared, { width, height, reflScale }) {
   const W = P.water;
   const hEff = W.depthEff ?? 0.15;
@@ -435,7 +456,7 @@ export function makeWater(P, shared, { width, height, reflScale }) {
     fragmentShader: GLSL_NOISE + SKY_UNIFORMS_GLSL + SKY_FUNCS_GLSL + SH_GLSL + ATMOS_UNIFORMS_GLSL + ATMOS_FUNCS_GLSL + WATER_FRAG,
   };
   const tw = Math.max(16, Math.round(width * reflScale)), th = Math.max(16, Math.round(height * reflScale));
-  const water = new Reflector(new THREE.PlaneGeometry(W.size, W.size, 1, 1), { textureWidth: tw, textureHeight: th, clipBias: W.clipBias ?? 0.0, shader, multisample: 0 });
+  const water = new Reflector(waterGeometry(W.size), { textureWidth: tw, textureHeight: th, clipBias: W.clipBias ?? 0.0, shader, multisample: 0 });
   water.rotation.x = -Math.PI / 2;
   water.name = 'AG.world.water';
   water.frustumCulled = false;

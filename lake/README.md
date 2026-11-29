@@ -4,9 +4,10 @@ The lake of [Afterglow](https://github.com/Leonxlnx/afterglow) (MIT, commit ced1
 
 ## Files
 
-- `world/`: Afterglow's `scene/src/world/*.js`, copied whole, with its licence (`world/LICENSE`). Two local changes, both in `world/index.js`:
+- `world/`: Afterglow's `scene/src/world/*.js`, copied whole, with its licence (`world/LICENSE`). Three local changes, two in `world/index.js` and one in `world/water.js`:
   - `prepareFrame(t, { camera, env })`: with `env: false` it skips the sky cube and the environment capture, so a live frame between two refreshes costs the water and the dome alone;
   - `setSize(w, h)`: resizes the sky's bake targets and the water's reflection target with the page's canvas.
+  - the water's mesh (`waterGeometry`): a disc of rings 1.25 times apart from 1 m out, in place of Afterglow's single 120 km quad. Clipped at the pianist pages' 2 cm near plane, that one triangle's depth near the lens was wrong by more than her distance from it, so in close shots (the director's "Face, from the piano") the water hid her and the piano. The shader finds the water point from the camera's ray, so the picture is otherwise the same.
 - `stage.js`: `createLakeStage({ renderer, scene, camera, stageParts, foreground, hair, progress })`, with the interface of `park/stage.js` (`set`, `update`, `draw`, `setSize`, `setTime`, `shows`, `keepHidden`, `opts`, `on`) and `noteOn(midi, velocity, ago)` and `pedal(down)` for the rings. `LAKE_TIMES` lists the skies.
 - `test/world.html`: the world alone with a box at the piano, Afterglow's S01 camera (`?a=47&d=31&h=1.18&fov=27&sun=-1`).
 - `test/shoot.mjs`: a headless still of any page, on llvmpipe or SwiftShader: `node lake/test/shoot.mjs out.png "054_afterglow_lake.html?shot&t=30" __shot`. `EVAL='js'` returns the value of an expression as `info`.
