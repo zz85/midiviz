@@ -8,7 +8,7 @@ import { test, expect, mock } from 'bun:test'
 const shim = await import('./three-shim.mjs')
 mock.module('three', () => shim)
 const { Vector3 } = shim
-const { planShots, planShort, createDirector, SPOTS, stringsShare, STRINGS_LEVELS, showsFeet } = await import('../director.js')
+const { planShots, planShort, createDirector, SPOTS, stringsShare, STRINGS_LEVELS, showsFeet, sunSpot, LONG_CLOSE } = await import('../director.js')
 
 function song(k, duration = 600) {
   const phrases = []
@@ -140,4 +140,82 @@ test('Feet off: no planned shot shows her feet; opening wide: the first shot is 
     expect(planShots(s).some(x => x.name === 'stage')).toBe(false)
     expect(planShort(s, { window: [60, 120] }).some(x => x.name === 'stage')).toBe(false)
   }
+})
+
+test('opening wide: the whole stage first, pushing in, for at least 7 s', () => {
+  for (const s of songs.slice(0, 5)) {
+    const sh = planShots(s, { opening: 'wide' })
+    expect(sh[0].name).toBe('stage')
+    expect(sh[0].move).toBe('dollyIn')
+    expect(sh[0].t1).toBeGreaterThanOrEqual(7)
+    expect(sh.slice(1).some(x => x.name === 'stage')).toBe(false)
+  }
+})
+
+test('sunSpot: the camera opposite a low sun, nothing for a high one or one down', () => {
+  const dir = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return { x: Math.cos(e) * Math.sin(a), y: Math.sin(e), z: Math.cos(e) * Math.cos(a) } }
+  // the sun along +z (az 0 in the director's frame): the camera on -z, az 180, 7 deg off the line
+  const v = sunSpot(dir(0, 9))
+  expect(v.az).toBe(-173)
+  expect(v.el).toBe(0)
+  // the camera's look down plus the sun's height stay inside half the 36 deg frame
+  for (const el of [1, 5, 9, 13, 17]) { const s = sunSpot(dir(40, el)); expect(s.el + el).toBeLessThanOrEqual(15); expect(s.el + el).toBeGreaterThan(3) }
+  expect(sunSpot(dir(0, 30))).toBe(null)
+  expect(sunSpot(dir(0, -2))).toBe(null)
+  expect(sunSpot(null)).toBe(null)
+})
+
+test('into the sun: only with a sun, then a far shot that recurs, and no other spot changes', () => {
+  const plain = films.slice(0, 8)
+  for (const sh of plain) expect(sh.some(x => x.name === 'sunward')).toBe(false)
+  const sun = { az: 120, el: 2 }
+  let used = 0
+  for (const s of songs.slice(0, 8)) {
+    const sh = planShots(s, { sun, sizes: [1, 2], mix: { keys: 0.5, her: 0.38, piano: 0.12 } })
+    const n = sh.filter(x => x.name === 'sunward').length
+    used += n > 0
+    for (let i = 1; i < sh.length; i++) expect(sh[i].name).not.toBe(sh[i - 1].name)
+  }
+  expect(used).toBeGreaterThanOrEqual(6)
+  expect(SPOTS.sunward.az).toBe(120)
+  expect(SPOTS.sunward.size).toBe(2)
+})
+
+test('one long take: far to her hands at the start, her hands to far at the end, no gaps', () => {
+  for (const s of songs.slice(0, 6)) for (const long of ['in', 'out', 'both']) {
+    const sh = planShots(s, { long, longLen: 45 })
+    expect(sh[0].t0).toBe(0)
+    for (let i = 1; i < sh.length; i++) { expect(sh[i].t0).toBe(sh[i - 1].t1); expect(sh[i].t1).toBeGreaterThan(sh[i].t0) }
+    if (long !== 'out') {
+      expect(sh[0]).toMatchObject({ move: 'journey', from: 'distant', name: LONG_CLOSE })
+      expect(Math.abs(sh[0].t1 - 45)).toBeLessThanOrEqual(9)
+      expect(sh[1].name).not.toBe(LONG_CLOSE)
+    }
+    if (long !== 'in') {
+      const z = sh.at(-1)
+      expect(z).toMatchObject({ move: 'journey', from: LONG_CLOSE, name: 'distant' })
+      expect(z.t1).toBeGreaterThan(s.duration)
+      expect(Math.abs(s.duration - z.t0 - 45)).toBeLessThanOrEqual(9)
+    }
+    expect(sh.filter(x => x.move === 'journey').length).toBe(long === 'both' ? 2 : 1)
+  }
+})
+
+test('the long take moves smoothly from 26 m to her hands', () => {
+  const d = createDirector({ long: 'in', longLen: 40 })
+  d.setSong(songs[2])
+  const live = { hands: new Vector3(0, 76, 0), head: new Vector3(0, 122, 32) }
+  const dist = [], step = []
+  let prev = null
+  for (let t = 0; t <= 39; t += 0.5) {
+    const c = d.update(t, 0.5, live)
+    dist.push(c.pos.distanceTo(c.target))
+    if (prev) step.push(c.pos.distanceTo(prev))
+    prev = c.pos.clone()
+  }
+  expect(dist[0]).toBeGreaterThan(2000)
+  expect(dist.at(-1)).toBeLessThan(140)
+  for (let i = 1; i < dist.length; i++) expect(dist[i]).toBeLessThanOrEqual(dist[i - 1] * 1.03)
+  // no jump: the camera never moves more than a fifth of its distance in half a second
+  for (let i = 0; i < step.length; i++) expect(step[i]).toBeLessThan(0.2 * dist[i] + 5)
 })

@@ -108,6 +108,13 @@ export const SPOTS = {
   // the right and the back wall behind (a recital photographed from the
   // balcony): only as the opening shot (opts.opening = 'wide'), or as a view
   stage: { label: 'The whole stage, from the hall', only: 'opening', subj: 'figure', aim: [-150, 2, -80], az: 96, el: 14, dist: 820, fov: 42, size: 2, moves: ['dollyIn', 'still'] },
+  // into a low sun (the park): wide, low, the sun just past her shoulder and in the frame,
+  // for the light shafts and the lens flare. Its az and el come from the sun (sunSpot,
+  // opts.sun), so it is drawn only where the page gives a sun low enough to be in frame
+  // the far end of the long take (opts.long): the hillside, the tree and the sky, she and the
+  // piano small in the middle of it; facing the sun where the page gives one (opts.sun)
+  distant: { label: 'Very far', only: 'journey', subj: 'figure', az: 100, el: 12, dist: 2600, fov: 32, size: 2, flat: true, moves: ['still'] },
+  sunward: { label: 'Into the sun', only: 'sun', fav: 4, rest: 45, subj: 'figure', az: 0, el: 3, dist: 560, fov: 36, size: 2, flat: true, moves: ['still', 'dollyIn', 'orbit'], orbitMax: 6 },
   // Extreme close-ups of one hand (xcu), after the Mechanical Pianist's detail
   // shots (../mechanical-pianist, src/presentation/ShotDirector.ts), turned
   // from its metres and focal lengths (36 mm film, 16:9) into spots on her
@@ -176,7 +183,20 @@ export function spotFor(name, portrait) {
   return (_portrait[name] = { ...s, dist: s.dist * PORTRAIT_D, ...o, fov })
 }
 /** spots usable in a frame: portrait ones by rating, landscape all but the portrait-only */
-export const spotsFor = portrait => Object.keys(SPOTS).filter(n => SPOTS[n].only !== 'opening' && (portrait ? (PORTRAIT[n]?.p ?? 0) > 0 : SPOTS[n].only !== 'portrait'))
+export const spotsFor = portrait => Object.keys(SPOTS).filter(n => !['opening', 'sun', 'journey'].includes(SPOTS[n].only) && (portrait ? (PORTRAIT[n]?.p ?? 0) > 0 : SPOTS[n].only !== 'portrait'))
+/**
+ * The shot into the sun for a sun direction `dir` ({x, y, z}, unit, the scene's frame, toward
+ * the sun): the camera on the far side of her from it, 7 degrees off the line so the sun stands
+ * beside her and not behind her head, low enough that the sun is in its 36 degree frame.
+ * null where the sun is too high (above 17 degrees) or down. For planShots' opts.sun.
+ */
+export function sunSpot(dir) {
+  if (!dir) return null
+  const sunEl = Math.asin(clamp(dir.y, -1, 1)) / D2R
+  if (!(sunEl > 0.5 && sunEl <= 17)) return null
+  const az = Math.atan2(-dir.x, -dir.z) / D2R + 7
+  return { az: Math.round(((az % 360) + 540) % 360 - 180), el: Math.round(clamp(9 - sunEl, -3, 6)), sunEl: Math.round(sunEl) }
+}
 const SUBJ_KIND = { hands: 'hands', left: 'hands', right: 'hands', feet: 'hands', head: 'pianist', figure: 'pianist', piano: 'piano', hammers: 'piano', pedals: 'piano' }
 // the menu's categories: by shot size, then what is in the frame
 export const SIZES = ['Close', 'Medium', 'Far']
@@ -192,6 +212,7 @@ export const MOVES = {
   dollyOut: 'Pull out',
   dollyZoom: 'Dolly zoom',
   crane: 'Crane',
+  journey: 'One long take',   // (opts.long only: no view takes it)
 }
 
 // the spot's parameters after `u` (0..1) of its move; `amt` scales it
@@ -551,7 +572,44 @@ export const DIRECTOR_PRESETS = {
 }
 const normMix = m => { if (!m) return null; const t = (m.keys ?? 0) + (m.her ?? 0) + (m.piano ?? 0); return t > 0 ? { keys: (m.keys ?? 0) / t, her: (m.her ?? 0) / t, piano: (m.piano ?? 0) / t } : null }
 
+// opts.long: one long take in place of the opening ('in', from very far down to her hands on
+// the keys), of the close ('out', from her hands up and away until she is a speck in the
+// landscape, held over the tail) or both; opts.longLen its length in seconds (45 when left
+// out), ended on the phrase start nearest it. One continuous move: the distance eased on a
+// log scale (so the approach feels even from 26 m to 1 m), the bearing swung round, the
+// lens narrowed, the aim moving from her figure to her hands.
+export const LONG_TAKES = { off: ['None', null], in: ['At the start: very far to her hands', 'in'], out: ['At the end: her hands to very far', 'out'], both: ['Both', 'both'] }
+export const LONG_CLOSE = 'treble'
+function longTakes(shots, song, opts, hs) {
+  const mode = opts.long, len = clamp(+(opts.longLen ?? 45) || 45, 15, 180), D = song.duration
+  if (!mode || D < 2 * len + 10 && mode === 'both' || D < len + 10) return shots
+  const starts = (song.phrases || []).map(p => p[0])
+  const near = (want, lo, hi) => { const c = starts.filter(x => x > lo && x < hi); return c.length ? c.reduce((b, x) => Math.abs(x - want) < Math.abs(b - want) ? x : b) : want }
+  let out = shots
+  if (mode === 'in' || mode === 'both') {
+    const end = near(len, len * 0.8, len * 1.2)
+    out = out.filter(sh => sh.t1 > end + 3)
+    if (out.length) { out[0] = { ...out[0], t0: end, glide: 0 }; if (out[0].name === LONG_CLOSE) out[0].name = 'handsRight' }
+    out.unshift({ i: -1, name: LONG_CLOSE, from: 'distant', move: 'journey', t0: 0, t1: end, jEnd: end, glide: 0, amt: 1, dir: hs(41, 2) < 0.5 ? -1 : 1 })
+  }
+  if (mode === 'out' || mode === 'both') {
+    const lastEnd = out.at(-1).t1, start = near(D - len, D - len * 1.2, D - len * 0.8)
+    out = out.filter(sh => sh.t0 < start - 3)
+    if (out.length) out.at(-1).t1 = start
+    out.push({ i: -2, name: 'distant', from: LONG_CLOSE, move: 'journey', t0: start, t1: Math.max(lastEnd, D + 15), jEnd: D + 2, glide: 0, amt: 1, dir: hs(43, 2) < 0.5 ? -1 : 1 })
+  }
+  return out
+}
+
 export function planShots(song, opts = {}) {
+  // the long take's far end faces the sun, where there is one in frame
+  Object.assign(SPOTS.distant, opts.sun && Number.isFinite(opts.sun.az) ? { az: opts.sun.az, el: 7 } : { az: 100, el: 12 })
+  const shots = planShotsInner(song, opts)
+  if (!opts.long || opts.cinematic) return shots
+  return longTakes(shots, song, opts, (k, n) => hash(k + songSeed(song), n))
+}
+
+function planShotsInner(song, opts = {}) {
   const { duration, phrases = [], glances = [], energyAt = () => 0.3 } = song
   const pace = opts.pace ?? 1, bias = opts.bias ?? 0, trans = opts.trans ?? 'mix'
   const mix = normMix(opts.mix), still = opts.still == null ? null : clamp(+opts.still, 0, 1)
@@ -566,6 +624,8 @@ export function planShots(song, opts = {}) {
   const lookUp = (a, b) => glances.some(g => g.a < b - 1 && g.b > a + 0.5 && !g.quiet)
   const strMax = opts.strings ?? null
   const names = spotsFor(false).filter(n => stringsOk(n, false, strMax) && pedalsOk(n, opts.pedals))
+  // a low sun (opts.sun, from sunSpot): the shot into it joins the far spots
+  if (opts.sun && Number.isFinite(opts.sun.az)) { Object.assign(SPOTS.sunward, { az: opts.sun.az, el: opts.sun.el }); names.push('sunward') }
   const shots = []
   // what the audience has been shown lately: when the last wide shot ended,
   // and when her face was last in view (from the front half, not from behind)
@@ -645,7 +705,8 @@ export function planShots(song, opts = {}) {
         // she looks up from the keys: be on her face
         if (up) x *= s.subj === 'head' ? 2.5 : 0.3
         // the last shot pulls out wide
-        if (last) x = s.size === 2 || n === 'tail' ? 1 : 0
+        // (into the sun, where there is one: most often the last)
+        if (last) x = n === 'sunward' ? 8 : s.size === 2 || n === 'tail' ? 1 : 0
         if (prev) {
           const ps = SPOTS[prev.name]
           if (n === prev.name) return 0
@@ -892,7 +953,25 @@ export function createDirector(opts = {}) {
     return target.copy(a)
   }
   let lockIdx = -1
+  const jt = new THREE.Vector3(), jP = { az: 0, el: 0, dist: 0, fov: 0 }
+  const journeyU = (sh, t) => sstep(clamp((t - sh.t0) / ((sh.jEnd ?? sh.t1) - sh.t0), 0, 1), 0, 1)
   function shotParams(sh, t, P, target) {
+    if (sh.move === 'journey') {
+      // the long take: from one spot to the other in one move, aimed at the live subjects (the
+      // operator's lag only: a lock from the start of a 45 s take would miss her hands at the end)
+      const a = spot(sh.from), b = spot(sh.name), e = journeyU(sh, t)
+      Object.assign(jP, a); Object.assign(P, b)
+      // the swing round: the short way, and a little further along it in the middle
+      const dAz = wrap(b.az - a.az)
+      P.az = a.az + dAz * e + sh.dir * 6 * Math.sin(Math.PI * e)
+      P.el = lerp(a.el, b.el, e)
+      P.dist = Math.exp(lerp(Math.log(a.dist), Math.log(b.dist), e))
+      P.fov = lerp(a.fov, b.fov, e)
+      subjectPoint(a, jt, null); subjectPoint(b, target, null)
+      // the aim reaches her hands late, as the frame closes on them
+      target.lerpVectors(jt, target, e * e)
+      return P
+    }
     const s = spot(sh.name)
     applyMove(s, sh.move, clamp((t - sh.t0) / (sh.t1 - sh.t0), 0, 1), sh.amt, sh.dir, P)
     subjectPoint(s, target, sh)
@@ -975,9 +1054,10 @@ export function createDirector(opts = {}) {
       }
       const u = sh.glide ? clamp((t - sh.t0) / sh.glide, 0, 1) : 1
       const cur = u < 0.5 && idx > 0 ? shots[idx - 1] : sh
-      const subj = spot(cur.name).subj
+      const far = cur.move === 'journey' ? journeyU(cur, t) < 0.6 === (cur.name === LONG_CLOSE) : null
+      const subj = far == null ? spot(cur.name).subj : far ? 'figure' : spot(LONG_CLOSE).subj
       out.focus = composed ? 'physical' : subj === 'hands' || subj === 'left' || subj === 'right' || subj === 'feet' ? 'hands' : subj === 'hammers' || subj === 'pedals' ? 'target' : 'head'
-      out.wide = spot(cur.name).size === 2
+      out.wide = far ?? spot(cur.name).size === 2
       out.shot = cur
       // the opening fades in from black over its first o.fadeIn seconds
       // (a Short starts on the music: no fade)
