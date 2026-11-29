@@ -255,7 +255,7 @@
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
     import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend } from './soundfont-engine/src/index.js'
+    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend } from './soundfont-engine/src/index.js'
     import { midiToSchedule } from './notation3d/midi-score.js'
     import { applyAutoPedal, beatsFromMidi } from './pedal/auto-pedal.js'
     import { exportVideo, exportSupported, defaultBitrate } from './notation3d/video-export.js'
@@ -937,6 +937,7 @@
       ['soundfonts/Roland_Super_XP-80.sf2', 'Roland Super XP-80'],
       ['soundfonts/FluidR3.sf3', 'FluidR3 GM'],
       ['physical-piano', 'Physical model (#056, no download)'],
+      ['modal-piano', 'Modal Steinway (#057, 150 kB)'],
     ]
     const STACK = ['soundfonts/Creative(emu10k1)8MBGMSFX.sf2', 'soundfonts/Motif_ES6_Concert_Piano.sf2']
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))
@@ -947,10 +948,10 @@
       setStatus('Loading soundfont…')
       try {
         // the physical piano (physical-piano/, #056) plays in an AudioWorklet in the hall's own context
-        const physical = v === 'physical-piano'
-        if (physical !== (engine._backend?.constructor?.name === 'PhysicalPianoBackend')) {
-          if (physical && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
-          engine.setBackend(physical ? new PhysicalPianoBackend({ audioContext: hall.ctx }) : 'oxisynth')
+        const model = v === 'physical-piano' ? 'PhysicalPianoBackend' : v === 'modal-piano' ? 'ModalPianoBackend' : null
+        if (model !== (engine._backend?.constructor?.name ?? null)) {
+          if (model && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
+          engine.setBackend(v === 'physical-piano' ? new PhysicalPianoBackend({ audioContext: hall.ctx }) : v === 'modal-piano' ? new ModalPianoBackend({ audioContext: hall.ctx }) : 'oxisynth')
         }
         if (v === 'stack') await engine.loadSoundFontStack(STACK)
         else await engine.loadSoundFont(v)

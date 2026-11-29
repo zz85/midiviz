@@ -503,7 +503,7 @@
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
     import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend } from './soundfont-engine/src/index.js'
+    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend } from './soundfont-engine/src/index.js'
     import { midiToSchedule } from './notation3d/midi-score.js'
     import { applyAutoPedal, beatsFromMidi, describeAutoPedal } from './pedal/auto-pedal.js'
     import { assignHands, handModeOf, HAND_MODES, DEFAULT_HAND_MODE } from './fingering/hands.js'
@@ -1441,7 +1441,8 @@
         busy = true
         navigator.storage?.persist?.().catch(() => {})
         const abs = u => new URL(encodeURI(u), location.href).href
-        const sound = $('sf').value === 'physical-piano' ? ['physical-piano/model.js', 'physical-piano/worklet.js', 'physical-piano/hammer-table.js', 'physical-piano/key-level.js'] : [$('sf').value]
+        const sound = $('sf').value === 'physical-piano' ? ['physical-piano/model.js', 'physical-piano/worklet.js', 'physical-piano/fir.js', 'physical-piano/hammer-table.js', 'physical-piano/key-level.js', 'physical-piano/body-table.js', 'physical-piano/inharmonicity-table.js']
+          : $('sf').value === 'modal-piano' ? ['modal-piano/worklet.js', 'modal-piano/piano-core.js', 'modal-piano/data/steinway-d.json'] : [$('sf').value]
         const urls = [...SONGS.map(x => x[0]), ...sound,
           ...['character.json', 'character.bin', 'skin.jpg', 'eye.png', 'eyebrow.png', 'eyelashes.png'].map(f => 'pianist/assets/' + f)]
         for (const k of presetKeys) urls.push(`pianist/assets/presets/${k}.webp`)
@@ -1495,22 +1496,22 @@
     // 'physical-piano' is no soundfont: the modal-string piano model of
     // physical-piano/ (hammer, strings, soundboard, three pedals, sympathetic
     // resonance), in an AudioWorklet in the hall's own context
-    const PHYSICAL = 'physical-piano'
-    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (no download)']]
+    const PHYSICAL = 'physical-piano', MODAL = 'modal-piano'   // (#057: the modal Steinway, modal-piano/, partial sets fitted from a reference engine's NY Steinway D)
+    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (#056, no download)'], [MODAL, 'Modal Steinway (#057, 150 kB)']]
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))
     if (LOWQ) { $('sf').options[1].defaultSelected = true; $('sf').value = SOUNDFONTS[1][0] }
     let soundReady = false, soundLoading = null
     async function loadSound(v) {
       soundReady = false
       try {
-        const physical = v === PHYSICAL
-        if (physical !== (engine._backend?.constructor?.name === 'PhysicalPianoBackend')) {
-          // OxiSynth plays through the context the hall wraps; the model joins it
-          // there (or opens it, where OxiSynth hasn't yet), so both get the room
-          if (physical && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
-          // (phones: no resonance bank, the 88 idle strings that ring under the pedal)
-          // (?board=modal: the synthetic soundboard in place of the one measured from the Full Grand)
-          engine.setBackend(physical ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } }) : 'oxisynth')
+        // the two models (#056, #057) are no soundfonts: each is a worklet in the hall's own
+        // context, so it gets the room as OxiSynth does (which opens the context the hall wraps)
+        const model = v === PHYSICAL ? 'PhysicalPianoBackend' : v === MODAL ? 'ModalPianoBackend' : null
+        if (model !== (engine._backend?.constructor?.name ?? null)) {
+          if (model && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
+          // (phones: no resonance bank, the 88 idle strings that ring under the pedal; ?board=modal: the synthetic soundboard)
+          engine.setBackend(v === PHYSICAL ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } })
+            : v === MODAL ? new ModalPianoBackend({ audioContext: hall.ctx }) : 'oxisynth')
           engine.on('error', e => setStatus('Sound failed: ' + (e.error?.message || e), true, 4000))
         }
         await engine.loadSoundFont(v); for (let ch = 0; ch < 16; ch++) if (ch !== 9) engine.programChange(ch, 0); soundReady = true

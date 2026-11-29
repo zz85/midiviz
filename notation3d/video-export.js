@@ -99,6 +99,20 @@ class OfflineSynth {
 			for (let ch = 0; ch < 16; ch++) synth.control_change(ch, 7, vol)
 			return new OfflineSynth(synth, schedule)
 		}
+		// 'modal-piano': #057's modal Steinway (modal-piano/piano-core.js), mono, in the same shape
+		if (soundfonts.length === 1 && soundfonts[0] === 'modal-piano') {
+			const { PianoModel } = await import(new URL('../modal-piano/piano-core.js', import.meta.url))
+			const data = await (await fetch(new URL('../modal-piano/data/steinway-d.json', import.meta.url))).json()
+			const model = new PianoModel(SAMPLE_RATE, data)
+			let gain = 1, mono = new Float32Array(4096), out = new Float32Array(8192)
+			const synth = {
+				note_on: (ch, k, v) => model.noteOnMidi(k, v), note_off: (ch, k) => model.noteOffMidi(k),
+				control_change: (ch, cc, v) => { if (cc === 64) model.setSustain(v >= 64); else if (cc === 7) gain = v / 100 },
+				program_change: () => {}, all_sound_off: () => { model.setSustain(false); for (const v of model.voices) v.released = true }, free: () => {},
+				render: n => { if (mono.length < n) { mono = new Float32Array(n); out = new Float32Array(2 * n) } model.process(mono, n); for (let i = 0; i < n; i++) out[2 * i] = out[2 * i + 1] = mono[i] * gain; return out.subarray(0, 2 * n) },
+			}
+			return new OfflineSynth(synth, schedule)
+		}
 		const mod = await import(`${vendorPath}/oxisynth/oxisynth.js`)
 		await mod.default()
 		const synth = new mod.OxiSynthRaw(SAMPLE_RATE)

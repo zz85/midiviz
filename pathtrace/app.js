@@ -18,7 +18,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend } from '../soundfont-engine/src/index.js'
+import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend } from '../soundfont-engine/src/index.js'
 import { midiToSchedule } from '../notation3d/midi-score.js'
 import { applyAutoPedal, beatsFromMidi, describeAutoPedal } from '../pedal/auto-pedal.js'
 import { exportVideo, exportAudio, exportPlan, exportSupported, defaultBitrate } from '../notation3d/video-export.js'
@@ -877,6 +877,16 @@ export async function boot(plug = {}) {
     $('dirPace').value = String(director.opts.pace); $('dirBias').value = String(director.opts.bias); $('dirTrans').value = director.opts.trans
     // (a stacked Short's second plan, the hands, follows the same options)
     const dirSet = (k, v) => { director.set(k, v); if (director2) { director2.set(k, v); if (stacked) applyShortPlan() } }
+    // the park's tree: its canopy, as an obstacle no shot may film through (pianist/director.js spotBlocked)
+    let treeKey = 'none', treePoll = 0
+    const syncTree = dt => {
+      if ((treePoll -= dt) > 0) return
+      treePoll = 1
+      const pk = stageSets?.activeId() === 'park' ? stageSets.active()?.park : null
+      const ob = pk?.canopy ? [pk.canopy()] : null
+      const key = ob ? ob[0].c.concat(ob[0].r).map(Math.round).join() : 'none'
+      if (key !== treeKey) { treeKey = key; dirSet('obstacles', ob) }
+    }
     $('dirPace').onchange = () => dirSet('pace', +$('dirPace').value)
     $('dirBias').onchange = () => dirSet('bias', +$('dirBias').value)
     $('dirTrans').onchange = () => dirSet('trans', $('dirTrans').value)
@@ -1095,18 +1105,22 @@ export async function boot(plug = {}) {
     // (phones get the same piano compressed: 3 MB instead of 17, unpacked in the browser)
     // 'physical-piano' is no soundfont: the modal-string piano model of ../physical-piano/
     // (#056), in an AudioWorklet in the hall's own context, as on #032
-    const PHYSICAL = 'physical-piano'
-    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (no download)']]
+    const PHYSICAL = 'physical-piano', MODAL = 'modal-piano'   // (#057: the modal Steinway, modal-piano/, partial sets fitted from a reference engine's NY Steinway D)
+    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (#056, no download)'], [MODAL, 'Modal Steinway (#057, 150 kB)']]
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))
     if (LOWQ) { $('sf').options[1].defaultSelected = true; $('sf').value = SOUNDFONTS[1][0] }
     let soundReady = false, soundLoading = null
     async function loadSound(v) {
       soundReady = false
       try {
-        const physical = v === PHYSICAL
-        if (physical !== (engine._backend?.constructor?.name === 'PhysicalPianoBackend')) {
-          if (physical && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
-          engine.setBackend(physical ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } }) : 'oxisynth')
+        // the two models (#056, #057) are no soundfonts: each is a worklet in the hall's own
+        // context, so it gets the room as OxiSynth does (which opens the context the hall wraps)
+        const model = v === PHYSICAL ? 'PhysicalPianoBackend' : v === MODAL ? 'ModalPianoBackend' : null
+        if (model !== (engine._backend?.constructor?.name ?? null)) {
+          if (model && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
+          // (phones: no resonance bank, the 88 idle strings that ring under the pedal; ?board=modal: the synthetic soundboard)
+          engine.setBackend(v === PHYSICAL ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } })
+            : v === MODAL ? new ModalPianoBackend({ audioContext: hall.ctx }) : 'oxisynth')
           engine.on('error', e => setStatus('Sound failed: ' + (e.error?.message || e), true, 4000))
         }
         await engine.loadSoundFont(v); for (let ch = 0; ch < 16; ch++) if (ch !== 9) engine.programChange(ch, 0); soundReady = true
@@ -1691,6 +1705,7 @@ export async function boot(plug = {}) {
       ch.group.updateMatrixWorld(true)
       wardrobeUpdate(dt)
       stageSets.update(dt)
+      syncTree(dt)
       // the subjects: her head, the hands (where they rest when not playing)
       head.copy(rig.pos('head'))
       const hd = rig.hands

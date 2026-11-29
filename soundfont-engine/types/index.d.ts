@@ -46,7 +46,7 @@ export interface BackendOptions {
 
 export interface EngineOptions extends BackendOptions {
   /**
-   * Backend to use. Either a string name ('oxisynth', 'oxisynth-worklet', 'spessasynth', 'rustysynth', 'wavetable', 'physical-piano')
+   * Backend to use. Either a string name ('oxisynth', 'oxisynth-worklet', 'spessasynth', 'rustysynth', 'wavetable', 'physical-piano', 'modal-piano')
    * or a pre-created backend instance. Defaults to 'wavetable' (built-in piano, no setup needed).
    */
   backend?: BackendName | BaseBackend;
@@ -64,7 +64,7 @@ export interface SchedulerLoadData {
   controlChanges?: ControlChangeEvent[];
 }
 
-export type BackendName = 'oxisynth' | 'oxisynth-worklet' | 'spessasynth' | 'rustysynth' | 'wavetable' | 'physical-piano';
+export type BackendName = 'oxisynth' | 'oxisynth-worklet' | 'spessasynth' | 'rustysynth' | 'wavetable' | 'physical-piano' | 'modal-piano';
 
 // ---- Engine events ----
 

@@ -10,4 +10,5 @@ export { SpessaSynthBackend } from './backends/spessasynth.js';
 export { RustySynthBackend } from './backends/rustysynth.js';
 export { WavetablePianoBackend } from './backends/wavetable.js';
 export { PhysicalPianoBackend } from './backends/physical-piano.js';
+export { ModalPianoBackend } from './backends/modal-piano.js';
 export { BaseBackend } from './backends/base.js';

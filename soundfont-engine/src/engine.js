@@ -5,6 +5,7 @@ import { SpessaSynthBackend } from './backends/spessasynth.js';
 import { RustySynthBackend } from './backends/rustysynth.js';
 import { WavetablePianoBackend } from './backends/wavetable.js';
 import { PhysicalPianoBackend } from './backends/physical-piano.js';
+import { ModalPianoBackend } from './backends/modal-piano.js';
 
 /** Backend name -> constructor mapping */
 const BACKENDS = {
@@ -14,6 +15,7 @@ const BACKENDS = {
   rustysynth: RustySynthBackend,
   wavetable: WavetablePianoBackend,
   'physical-piano': PhysicalPianoBackend,
+  'modal-piano': ModalPianoBackend,
 };
 
 /**
@@ -41,7 +43,7 @@ const BACKENDS = {
 export class SoundFontEngine extends EventEmitter {
   /**
    * @param {object} [options]
-   * @param {string|object} [options.backend] - Backend name ('oxisynth', 'oxisynth-worklet' (OxiSynth in an AudioWorklet on the given context, so it plays through the page's own audio graph), 'spessasynth', 'rustysynth', 'wavetable', 'physical-piano' (the modal-string piano model of physical-piano/, in an AudioWorklet on the given context; no soundfont)) or a backend instance. Defaults to 'wavetable'.
+   * @param {string|object} [options.backend] - Backend name ('oxisynth', 'oxisynth-worklet' (OxiSynth in an AudioWorklet on the given context, so it plays through the page's own audio graph), 'spessasynth', 'rustysynth', 'wavetable', 'physical-piano' (the modal-string piano model of physical-piano/, in an AudioWorklet on the given context; no soundfont), 'modal-piano' (#057's modal Steinway, modal-piano/, fitted partial sets in an AudioWorklet; no soundfont)) or a backend instance. Defaults to 'wavetable'.
    * @param {AudioContext} [options.audioContext] - Existing AudioContext to reuse
    * @param {string} [options.vendorPath] - Base path to vendor directory containing WASM files and libs
    */
