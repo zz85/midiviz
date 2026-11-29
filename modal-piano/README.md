@@ -71,6 +71,29 @@ moves energy off the probe's center frequency. Per-partial modulation now matche
 reference — e.g. C1 partials 5–7: ours 10.6–12.2 dBpp vs real 9.3–11.6 dBpp at
 sub-Hz rates — where the single-rotator build had none.)
 
+### Dense velocity law (velocity round)
+
+14-velocity ladders (v8..125 step 9) rendered at C1/A2/C4/A5/C7 and fitted with a joint rank-2 law
+`a0[partial, v] = A + G(v) + u(v)·B(f, note)` with shared gain curve G and brightness coordinate
+u (ALS; **0.92 dB residual over 2140 observations**) — the shape of the engine's hammer-anchor
+interpolation. Findings: G spans 25 dB over v8–125; u compresses near the top; **B depends on the
+note, not just frequency** (at 2 kHz, C1 partials swing ~60 dB/unit-u, C4 ~42, the C7 fundamental
+only ~5), so B is stored per ladder note and interpolated across midi.
+
+Held-out comparison (17 unfitted notes), attack-amp / envelope rms dB:
+
+| v | 4-layer tables | pure law | **hybrid (shipped)** |
+|---|---|---|---|
+| 16 (below all layers) | 8.9 / 5.1 | 10.5 / 5.0 | **6.5 / 3.6** |
+| 48 | 6.4 / 2.8 | 8.6 / 3.6 | **6.9 / 2.8** |
+| 112 | 8.1 / 2.8 | 8.2 / 2.6 | **8.0 / 2.8** |
+
+The pure law did **not** beat the 18-note × 4-layer tables inside the measured range, so the
+tables stay primary; the law extrapolates below v32 (where the tables clamp flat), relative to
+the v32 anchor (`useVelLaw: 'lowext'`, `'full'` and `false` selectable). Restrike softening:
+a restruck key's old voice is kept and attenuated by `10^(−90·p/20)` with p its decay progress
+(as the engine does), instead of a hard cut.
+
 ### Bass-timbre fixes (listening feedback round)
 
 Diagnosed against the reference bass renders with beat metrics + band-spectrum diffs:

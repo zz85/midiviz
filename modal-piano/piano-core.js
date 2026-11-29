@@ -36,7 +36,7 @@ export class PianoModel {
     this.notes = data.notes.slice().sort((a, b) => a.midi - b.midi);
     this.voices = [];
     this.sustain = false;
-    this.params = { volume: 0.5, brightness: 0, attackNoise: 1, unison: 1 };
+    this.params = { volume: 0.5, brightness: 0, attackNoise: 1, unison: 1, useVelLaw: 'lowext' };
   }
 
   setParams(p) { Object.assign(this.params, p); }
@@ -98,7 +98,51 @@ export class PianoModel {
     const cents = nA.stretchCents + (nB.stretchCents - nA.stretchCents) * t;
     const f0 = midiToHz(midi) * Math.pow(2, cents / 1200);
     const B = Math.max(0, nA.B + (nB.B - nA.B) * t);
-    const pA = this.velLayer(nA, vel), pB = this.velLayer(nB, vel);
+    // velocity handling [F]: within the measured layer range (32–127) the 18-note 4-layer
+    // tables beat the parametric law on held-out velocities (6.4 vs 8.6 dB at v48), so they
+    // stay primary. Below v32 the tables clamp (flat), so the dense law — fitted on 14-velocity
+    // ladders — extrapolates relative to the v32 anchor: Δa0 = ΔG(v) + Δu(v)·B(f, note).
+    // 'full' mode (useVelLaw: 'full') applies the law everywhere relative to the 96 layer.
+    const mode = this.params.useVelLaw;
+    const lawData = this.data.velLaw;
+    const full = lawData && mode === 'full';
+    const lowExt = lawData && mode !== false && !full && vel < 32;
+    const law = full || lowExt ? lawData : null;
+    const ampVel = full ? 96 : lowExt ? 32 : vel;
+    const pA = this.velLayer(nA, ampVel), pB = this.velLayer(nB, ampVel);
+    let lawG = 0, lawU = 0;
+    if (law) {
+      const lk = (v) => {
+        const vs = law.vels;
+        const vc = Math.min(Math.max(v, vs[0]), vs[vs.length - 1]);
+        let j = 0;
+        while (j + 1 < vs.length - 1 && vs[j + 1] < vc) j++;
+        const tv = (vc - vs[j]) / (vs[j + 1] - vs[j]);
+        return [law.G[j] + (law.G[j + 1] - law.G[j]) * tv, law.u[j] + (law.u[j + 1] - law.u[j]) * tv];
+      };
+      const [g1, u1] = lk(vel);
+      const [g0, u0] = lk(full ? 98 : 32);
+      lawG = g1 - g0; lawU = u1 - u0;
+    }
+    const lawBf = (f) => {
+      if (!law) return 0;
+      const at = (Bf) => {
+        if (f <= Bf[0][0]) return Bf[0][1];
+        if (f >= Bf[Bf.length - 1][0]) return Bf[Bf.length - 1][1];
+        let b = 0;
+        while (Bf[b + 1][0] < f) b++;
+        const tt = Math.log(f / Bf[b][0]) / Math.log(Bf[b + 1][0] / Bf[b][0]);
+        return Bf[b][1] + (Bf[b + 1][1] - Bf[b][1]) * tt;
+      };
+      const nb = law.notesB;
+      if (midi <= nb[0].midi) return at(nb[0].Bf);
+      if (midi >= nb[nb.length - 1].midi) return at(nb[nb.length - 1].Bf);
+      let i = 0;
+      while (nb[i + 1].midi < midi) i++;
+      const tn = (midi - nb[i].midi) / (nb[i + 1].midi - nb[i].midi);
+      return at(nb[i].Bf) * (1 - tn) + at(nb[i + 1].Bf) * tn;
+    };
+    const pAd = law ? this.velLayer(nA, vel) : pA, pBd = law ? this.velLayer(nB, vel) : pB;
     // The hammer+soundboard spectral shape lives in FREQUENCY, not partial index: interpolating
     // a0 by k across two notes smears the envelope. Sample each neighbour's piecewise-linear
     // envelopes (a0/d1/d2/tb as functions of partial frequency) at the target partial's
@@ -126,18 +170,21 @@ export class PianoModel {
       const eA = envAt(pA, nA.f0, f), eB = envAt(pB, nB.f0, f);
       if (!eA && !eB) continue;
       const ea = eA || eB, eb = eB || eA;
-      const a0 = ea.a0 + (eb.a0 - ea.a0) * t + this.params.brightness * Math.log2(Math.max(1, f / f0)) * 1.5;
+      // decay/beat fields from the velocity-interpolated layers when the law handles amps
+      const dA = law ? (envAt(pAd, nA.f0, f) || ea) : ea, dB_ = law ? (envAt(pBd, nB.f0, f) || eb) : eb;
+      const lawDelta = law ? lawG + lawU * lawBf(f) : 0;
+      const a0 = ea.a0 + (eb.a0 - ea.a0) * t + lawDelta + this.params.brightness * Math.log2(Math.max(1, f / f0)) * 1.5;
       if (a0 < -90) continue;
       const base = {
         amp: Math.pow(10, a0 / 20),
-        g1: RATE(ea.d1 + (eb.d1 - ea.d1) * t, fs),
-        g2: RATE(ea.d2 + (eb.d2 - ea.d2) * t, fs),
-        nb: Math.floor((ea.tb + (eb.tb - ea.tb) * t) * fs),
+        g1: RATE(dA.d1 + (dB_.d1 - dA.d1) * t, fs),
+        g2: RATE(dA.d2 + (dB_.d2 - dA.d2) * t, fs),
+        nb: Math.floor((dA.tb + (dB_.tb - dA.tb) * t) * fs),
       };
       // unison beating: the engine runs 1-3 coupled string loops per note; a fitted partial with
       // modulation {br Hz, bd dBpp} becomes two rotators at f ± br/2 with amplitude ratio m [F]
-      const bd = (((ea.bd ?? 0) + ((eb.bd ?? 0))) / 2) * this.params.unison;
-      const br = ea.br || eb.br || 0;
+      const bd = (((dA.bd ?? 0) + ((dB_.bd ?? 0))) / 2) * this.params.unison;
+      const br = dA.br || dB_.br || 0;
       if (bd > 1.5 && br > 0.1 && f > 20) {
         // the fitted decay line runs through the *average* of the beating envelope, so
         // normalize the pair to equal average power (else beating double-counts the dip)
@@ -176,8 +223,20 @@ export class PianoModel {
       v.amp[i] = parts[i].amp;
       v.g1[i] = parts[i].g1; v.g2[i] = parts[i].g2; v.nb[i] = parts[i].nb;
     }
-    // retrigger: kill existing voice on same key (hammer re-strike) [C]
-    this.voices = this.voices.filter((q) => q.midi !== midi);
+    // restrike: keep the old voice ringing but attenuated by 10^(−90·p/20), p = its decay
+    // progress (the engine's restrike softening) — no hard cut, repeated notes blend [F form, C scale]
+    for (const q of this.voices) {
+      if (q.midi === midi) {
+        const pgr = Math.min(1, (10 * Math.log10((q.e0 + 1e-20) / (q.energy + 1e-20))) / 90);
+        const att = Math.pow(10, (-90 * Math.max(0, pgr)) / 20);
+        for (let i = 0; i < q.n; i++) q.amp[i] *= att;
+        q.released = true;
+      }
+    }
+    this.voices = this.voices.filter((q) => q.midi !== midi || q.energy * 1 > 1e-10);
+    let e0 = 0;
+    for (let i = 0; i < n; i++) e0 += v.amp[i] * v.amp[i];
+    v.e0 = e0; v.energy = e0;
     this.voices.push(v);
   }
 

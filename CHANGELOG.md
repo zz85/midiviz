@@ -2,6 +2,12 @@
 
 What each experiment does and how, newest first. The short list is in the [README](README.md).
 
+## 29 Nov 2026
+
+[#057 Modal Steinway](057_modal_steinway.html): the velocity round, imported from the source tree ([notes](modal-piano/README.md))
+- A dense velocity law joins the 4 fitted layers: 14-velocity ladders at 5 notes, fitted jointly as `a0 = A + G(v) + u(v)·B(f, note)` (0.92 dB residual over 2140 observations), B per ladder note since brightness-per-velocity depends on the note, not just frequency. Inside the measured range the 4-layer tables stay primary (the pure law didn't beat them held out); below v32, where the tables clamp flat, the law extrapolates relative to the v32 anchor — held-out v16 attack amps from 8.9 to 6.5 dB. `useVelLaw: 'lowext'` (default) / `'full'` / `false`.
+- Restrike softening: a restruck key's old voice is kept, attenuated by `10^(−90·p/20)` with p its decay progress, and released — repeated notes blend instead of cutting.
+
 ## 28 Nov 2026
 
 [Experiment #057 - Modal Steinway](057_modal_steinway.html): a piano as measurement, #056's counterpart ([notes](modal-piano/README.md))
