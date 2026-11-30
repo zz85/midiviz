@@ -39,8 +39,9 @@ Per partial, fitted from the renders [F]:
 - per note: f0 (stretch tuning), B, damper release rate (none above MIDI ~94, matching the real
   damper range), 5-band thump gains (150 Hz band added for the bass knock).
 
-Simplified/calibrated [C]: phase 0 at strike, 2 ms attack ramp, single mono output, thump as
-enveloped filtered noise (22 ms decay), retrigger kills the previous voice.
+Simplified/calibrated [C]: single mono output, thump as enveloped filtered noise (22 ms decay).
+Onset phases and rise times are measured per partial (twang round below); a restruck key's old
+voice is softened by its decay progress rather than cut (velocity round below).
 
 ## Data
 
@@ -70,6 +71,21 @@ tolerant probe; frequency deviation reported separately). Audibility-weighted: p
 moves energy off the probe's center frequency. Per-partial modulation now matches the
 reference — e.g. C1 partials 5–7: ours 10.6–12.2 dBpp vs real 9.3–11.6 dBpp at
 sub-Hz rates — where the single-rotator build had none.)
+
+### Attack phases and rise times (twang round)
+
+Zero-phase partials with one global 2 ms ramp made attacks impulse-train-like ("twang").
+Now measured per partial at v96: onset phase (windowed DFT at the partial, extrapolated to t0)
+and rise time (fine envelope, time to −3 dB of attack peak; bass partials rise over 8–16 ms,
+treble near-instant). Each partial starts at its measured phase with its own one-pole rise
+(deterministic hashed phase + k-scaled rise as fallback; beating pairs share the phase;
+`riseScale` param). The thump got a 2 ms rise (a knock, not a click), calibration synced.
+
+The attack metric (first-30 ms crest + 1 ms-envelope vs the reference): crest ratio
+**1.29 → 1.00**, attack-env **5.9 → 4.8 dB** on training; held-out crest 0.91–0.96. Spectral
+metrics unchanged (envelope 2.6–2.8 dB). The held-out v112 attack-amp probe reads ~2 dB higher
+with non-zero phases (neighbor-partial interference in the probe window — measurement artifact;
+confirmed by a riseScale-0 ablation, and the envelope/crest metrics improved).
 
 ### Dense velocity law (velocity round)
 

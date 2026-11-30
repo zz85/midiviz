@@ -36,7 +36,7 @@ export class PianoModel {
     this.notes = data.notes.slice().sort((a, b) => a.midi - b.midi);
     this.voices = [];
     this.sustain = false;
-    this.params = { volume: 0.5, brightness: 0, attackNoise: 1, unison: 1, useVelLaw: 'lowext' };
+    this.params = { volume: 0.5, brightness: 0, attackNoise: 1, unison: 1, useVelLaw: 'lowext', riseScale: 1 };
   }
 
   setParams(p) { Object.assign(this.params, p); }
@@ -161,6 +161,16 @@ export class PianoModel {
         br: (p.br || q.br) ? (p.br || q.br) : 0, bd: ((p.bd ?? 0) + (q.bd ?? 0)) / 2 };
     };
     const byKA = new Map(pA.map((p) => [p.k, p])), byKB = new Map(pB.map((p) => [p.k, p]));
+    // per-partial onset phase + rise time, measured at v96 from the nearest fitted note [F];
+    // phase-0 partials with a global ramp sound like a pluck ("twang"): the real strike is a
+    // hammer-contact wavelet into a dispersive string, every mode has its own phase and rise
+    const attSrc = (t < 0.5 ? nA : nB).att || [];
+    const attByK = new Map(attSrc.map(([k, ph, rt]) => [k, [ph, rt]]));
+    const hashPh = (k) => {
+      let h = (midi * 73 + k * 151) | 0;
+      h = (h ^ (h >> 7)) * 2654435761;
+      return (((h >>> 9) % 6283) / 1000) - Math.PI;   // deterministic per (note, k)
+    };
     const parts = [];
     for (let k = 1; k <= 72; k++) {
       const a = byKA.get(k), b = byKB.get(k);
@@ -175,11 +185,16 @@ export class PianoModel {
       const lawDelta = law ? lawG + lawU * lawBf(f) : 0;
       const a0 = ea.a0 + (eb.a0 - ea.a0) * t + lawDelta + this.params.brightness * Math.log2(Math.max(1, f / f0)) * 1.5;
       if (a0 < -90) continue;
+      const [phM, rtM] = attByK.get(k) || [null, null];
+      const ph = (phM ?? hashPh(k)) + Math.PI / 2;     // synth outputs sin; measured phase is cos-referenced
+      const rtMs = (rtM ?? Math.min(10, 1 + 0.15 * k)) * this.params.riseScale;  // fallback: rise grows with partial index
       const base = {
         amp: Math.pow(10, a0 / 20),
         g1: RATE(dA.d1 + (dB_.d1 - dA.d1) * t, fs),
         g2: RATE(dA.d2 + (dB_.d2 - dA.d2) * t, fs),
         nb: Math.floor((dA.tb + (dB_.tb - dA.tb) * t) * fs),
+        ph,
+        gr: Math.exp(-1 / (Math.max(0.0003, rtMs / 1000 / 1.23) * fs)),   // one-pole hits −3 dB at ≈1.23τ
       };
       // unison beating: the engine runs 1-3 coupled string loops per note; a fitted partial with
       // modulation {br Hz, bd dBpp} becomes two rotators at f ± br/2 with amplitude ratio m [F]
@@ -208,20 +223,22 @@ export class PianoModel {
       re: new Float64Array(n), im: new Float64Array(n),
       cr: new Float64Array(n), ci: new Float64Array(n),
       amp: new Float64Array(n), g1: new Float64Array(n), g2: new Float64Array(n),
-      nb: new Int32Array(n),
+      nb: new Int32Array(n), rise: new Float64Array(n), gr: new Float64Array(n),
       energy: 1,
       thump: thump && this.params.attackNoise > 0
         ? { amp: thump.map((g) => this.params.attackNoise * Math.pow(10, g / 20)),
             bp: THUMP_BANDS.map(([fc, q]) => new BP(fs, fc, q)),
-            g: Math.exp(-1 / (0.022 * fs)), env: 1, n: Math.floor(0.12 * fs) }
+            g: Math.exp(-1 / (0.022 * fs)), env: 1, rise: 0, gr: Math.exp(-1 / (0.002 * fs)),
+            n: Math.floor(0.12 * fs) }
         : null,
     };
     for (let i = 0; i < n; i++) {
       const w = (2 * Math.PI * parts[i].f) / fs;
       v.cr[i] = Math.cos(w); v.ci[i] = Math.sin(w);
-      v.re[i] = 1; v.im[i] = 0;                       // phase 0 at strike [C]
+      v.re[i] = Math.cos(parts[i].ph); v.im[i] = Math.sin(parts[i].ph);   // measured onset phase [F]
       v.amp[i] = parts[i].amp;
       v.g1[i] = parts[i].g1; v.g2[i] = parts[i].g2; v.nb[i] = parts[i].nb;
+      v.rise[i] = 0; v.gr[i] = parts[i].gr;           // per-partial one-pole rise [F]
     }
     // restrike: keep the old voice ringing but attenuated by 10^(−90·p/20), p = its decay
     // progress (the engine's restrike softening) — no hard cut, repeated notes blend [F form, C scale]
@@ -260,22 +277,25 @@ export class PianoModel {
         const cr = v.cr[i], ci = v.ci[i];
         let g = v.age < v.nb[i] ? v.g1[i] : v.g2[i];
         if (v.released && v.gRel !== null && v.gRel < g) g = v.gRel;
-        const fade = Math.min(96, Math.floor(0.002 * this.fs));   // 2 ms attack ramp [C]
+        let rise = v.rise[i];
+        const gr = v.gr[i];
+        const rising = rise < 0.9999;
         for (let s = 0; s < nFrames; s++) {
           const nre = re * cr - im * ci;
           im = re * ci + im * cr;
           re = nre;
-          const env = v.age + s < fade ? (v.age + s) / fade : 1;
-          out[s] += a * env * im * vol;
+          if (rising) rise = 1 - (1 - rise) * gr;
+          out[s] += a * rise * im * vol;
           a *= g;
         }
-        v.re[i] = re; v.im[i] = im; v.amp[i] = a;
+        v.re[i] = re; v.im[i] = im; v.amp[i] = a; v.rise[i] = rise;
         e += a * a;
       }
       if (v.thump && v.age < v.thump.n) {
         const th = v.thump;
         for (let s = 0; s < nFrames && v.age + s < th.n; s++) {
-          const w = (Math.random() * 2 - 1) * th.env;
+          th.rise = 1 - (1 - th.rise) * th.gr;        // 2 ms rise: a hammer knock is not a click
+          const w = (Math.random() * 2 - 1) * th.env * th.rise;
           th.env *= th.g;
           let y = 0;
           for (let b = 0; b < th.bp.length; b++) y += th.amp[b] * th.bp[b].tick(w);

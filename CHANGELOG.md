@@ -2,6 +2,12 @@
 
 What each experiment does and how, newest first. The short list is in the [README](README.md).
 
+## 30 Nov 2026
+
+[#057 Modal Steinway](057_modal_steinway.html): the twang round, imported from the source tree ([notes](modal-piano/README.md))
+- Attacks rang like a plucked impulse train: every partial started at phase 0 under one global 2 ms ramp. Now each partial starts at its onset phase measured at v96 (windowed DFT extrapolated to the strike) and rises with its own one-pole (time to −3 dB of attack peak: 8–16 ms in the bass, near-instant in the treble), with a deterministic hashed phase and k-scaled rise as fallback; beating pairs share the phase, `riseScale` scales the rises, and the thump gets a 2 ms rise — a knock, not a click.
+- First-30 ms crest ratio against the reference 1.29 → 1.00, attack envelope 5.9 → 4.8 dB on the fitted notes; sustained spectral metrics unchanged.
+
 ## 29 Nov 2026
 
 [#057 Modal Steinway](057_modal_steinway.html): the velocity round, imported from the source tree ([notes](modal-piano/README.md))
