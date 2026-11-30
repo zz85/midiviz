@@ -79,6 +79,7 @@ export async function create(ctx) {
   const shared = {
     tSkyLUT: SU.tSkyLUT, uSkyLUTSize: SU.uSkyLUTSize, uSunDir: SU.uSunDir, uSunElevRad: SU.uSunElevRad, uArch: SU.uArch,
     uGainBase: SU.uGainBase, uGainGlow: SU.uGainGlow, uGlowW: SU.uGlowW, uGlowH: SU.uGlowH, uBelowFade: SU.uBelowFade, uCore: SU.uCore,
+    uDay: SU.uDay, uDaySun: SU.uDaySun,   // midviz: the daytime sky (sky.js ag_daySky)
     uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
     uHazeDensity: { value: P.haze.density }, uHazeH: { value: P.haze.scaleHeight }, uHazeElev: { value: P.haze.elevDeg }, uHazeElevSun: { value: P.haze.elevSunDeg ?? P.haze.elevDeg }, uValleyWarm: { value: P.haze.valleyWarm ?? 1 },
     uHazeFar: { value: P.haze.farKm }, uHazeGain: { value: new THREE.Vector3(...P.haze.gain) }, uHazeStart: { value: P.haze.startM },

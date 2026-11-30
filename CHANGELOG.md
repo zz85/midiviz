@@ -8,6 +8,10 @@ What each experiment does and how, newest first. The short list is in the [READM
 - Attacks rang like a plucked impulse train: every partial started at phase 0 under one global 2 ms ramp. Now each partial starts at its onset phase measured at v96 (windowed DFT extrapolated to the strike) and rises with its own one-pole (time to −3 dB of attack peak: 8–16 ms in the bass, near-instant in the treble), with a deterministic hashed phase and k-scaled rise as fallback; beating pairs share the phase, `riseScale` scales the rises, and the thump gets a 2 ms rise — a knock, not a click.
 - First-30 ms crest ratio against the reference 1.29 → 1.00, attack envelope 5.9 → 4.8 dB on the fitted notes; sustained spectral metrics unchanged.
 
+[#054 Afterglow Lake by day](054_afterglow_lake.html?sky=9): a blue daytime sky for a high sun (Sky: Day +25°, High sun +45°), and #054 now opens with the piano on the deck ([notes](lake/README.md))
+- Afterglow's sky table is measured at -1° and stays golden however high the sun is set. lake/world/sky.js gains a daytime sky (`ag_daySky`: blue zenith, paler horizon, warmer for a low sun, a glow around the sun) that fades in from +4° to +12°, with white clouds, a day haze and direct sun on the slopes (terrain.js); its two uniforms are shared, so water, terrain, boulders and the environment map follow it. The exposure returns to 1 by day and the key light becomes the sun.
+- The dusk settings are unchanged. `node stages/test/sets.mjs`: all pass.
+
 ## 29 Nov 2026
 
 [#057 Modal Steinway](057_modal_steinway.html): the velocity round, imported from the source tree ([notes](modal-piano/README.md))

@@ -681,7 +681,10 @@ float ag_expIntegral(float y0, float y1, float H) {   // mean of exp(-y/H) along
   if (abs(dy) < 1e-3 * H) return exp(-0.5 * (y0 + y1) / H);
   return (exp(-y0 / H) - exp(-y1 / H)) * H / dy;
 }
-vec3 ag_hazeSky(vec3 d, float warm) {
+vec3 ag_hazeSky0(vec3 d, float warm);
+// midviz: by day the haze takes the daytime sky's horizon colour (a little above the horizon, in the same azimuth)
+vec3 ag_hazeSky(vec3 d, float warm) { vec3 c = ag_hazeSky0(d, warm); return uDay > 0.0 ? mix(c, ag_daySky(normalize(vec3(d.x, max(d.y, 0.06), d.z))) * 0.9, uDay) : c; }
+vec3 ag_hazeSky0(vec3 d, float warm) {
   vec2 ae = ag_skyAE(d);
   // in-scatter of the shadowed air: the blue-violet sky colour higher up in the same azimuth, brighter toward
   // the sun (forward scattering) and taken from lower, warmer sky there (mauve-red haze around the glow)
@@ -915,6 +918,13 @@ export function makeTerrainMaterial(P, shared) {
           // fix round 2: uAlpenSmooth > 0 lights by the ~150 m smoothed normal (one lit facet read as a salmon hole in ref 10's massif)
           float ndl = max((dot(normalize(mix(n, ng, uAlpenSmooth)), Ls) + uAlpenWrap) / (1.0 + uAlpenWrap), 0.0);   // wrapped: the glow-lit air around the sun lights the faces too
           col += alb * uAlpen * ndl * litA * mix(uAlpenRock, 1.0, snow);
+        }
+        // midviz: by day the sun lights the slopes directly (Afterglow's sun never clears the ranges): a paler
+        // rock where the snow isn't, warm-white light by the true sun direction (sky.js uDaySun)
+        if (uDay > 0.0) {
+          vec3 albD = mix(mix(vec3(0.15, 0.15, 0.14), alb, 0.35), alb, snow);
+          col += albD * vec3(3.0, 2.85, 2.6) * max(dot(n, uDaySun), 0.0) * ao * uDay;
+          col += albD * vec3(0.25, 0.32, 0.45) * ao * uDay;       // and the blue sky's light from above
         }
         col *= mix(1.0, uMirrorRefl, vMir);
         col = ag_atmosphere(col, vW, cameraPosition);

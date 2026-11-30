@@ -28,9 +28,9 @@ import { create as createWorld } from './world/index.js'
 // the sun's elevation (deg), Afterglow's film arc runs from +0.6 to -4.5
 // (Afterglow pins the look above -1 deg, params.sunLook, so a higher sun looks like -1; the
 // sun-up entries, 5-8, lift that pin, see sunUp below)
-export const LAKE_TIMES = [[5, 'Sun up (+10°)'], [6, 'Low sun (+6°)'], [7, 'Golden hour (+3°)'], [8, 'Sunset (+1°)'],
+export const LAKE_TIMES = [[10, 'High sun, day (+45°)'], [9, 'Day (+25°)'], [5, 'Sun up (+10°)'], [6, 'Low sun (+6°)'], [7, 'Golden hour (+3°)'], [8, 'Sunset (+1°)'],
   [0, 'Afterglow (−1°)'], [1, 'Late glow (−1.6°)'], [2, 'Dusk (−2.5°)'], [3, 'Blue hour (−4.5°)'], [4, 'Over the song']]
-const SUN = [-1, -1.6, -2.5, -4.5, null, 10, 6, 3, 1]
+const SUN = [-1, -1.6, -2.5, -4.5, null, 10, 6, 3, 1, 25, 45]
 // what the piano stands on: the water itself (Afterglow's), or a platform over it, its top
 // the page's floor, `h` cm above the water (as the hall of water's deck, waterhall/)
 // her own light on the lake, for the studio (stages/sets.js): each key's default, range and step
@@ -151,10 +151,17 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     const lc = 0.2126 * key.color.r + 0.7152 * key.color.g + 0.0722 * key.color.b
     if (lc > 0) key.color.multiplyScalar(1 / lc)
     key.intensity = li * opts.keyGain * (up ? (1 + up / 2) / expOf(sunTrue) : 1)
+    // by day: the sun itself, a warm white, 3.2 at the day exposure (the sky's own light is the environment's)
+    const day = dayOf(sunTrue)
+    if (day > 0) {
+      key.color.lerp(new THREE.Color(1.0, 0.95, 0.86), day)
+      key.intensity += (3.2 * opts.keyGain / 4 - key.intensity) * day
+    }
     // opposite the glow in azimuth, 45 deg up; the blue of the sky away from the sun
     fill.position.copy(c).add(new THREE.Vector3(-d.x, 0, -d.z).normalize().multiplyScalar(28).setY(28))
     fill.color.setRGB(0.62, 0.72, 1.0)
     fill.intensity = li * 0.35 * opts.fillGain * (up ? 1 / expOf(sunTrue) : 1)
+    if (day > 0) fill.intensity += (0.6 * opts.fillGain - fill.intensity) * day
     lake.environmentIntensity = opts.envGain
     const h = hair()
     if (h?.uniforms?.uAmbient) {
@@ -204,7 +211,10 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
   const LOOK_MAX = 2.5, PIN = [-1.0, 0.15]
   const sunUp = s => s > 0 && (opts.sun != null || opts.time >= 5)
   const lookOf = s => sunUp(s) ? LOOK_MAX * (1 - Math.exp(-s / LOOK_MAX)) : s
-  const expOf = s => sunUp(s) ? Math.exp(-0.36 * (lookOf(s) + 1)) : 1
+  // and above +4 deg the daytime sky (lake/world/sky.js ag_daySky) takes over, all of it by +12: a blue
+  // sky, white clouds, a cooler haze, at the exposure of day (1); the golden table fades out under it
+  const dayOf = s => sunUp(s) ? Math.min(1, Math.max(0, (s - 4) / 8)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (s - 4) / 8))) : 0
+  const expOf = s => { const e = sunUp(s) ? Math.exp(-0.36 * (lookOf(s) + 1)) : 1, d = dayOf(s); return e + (1 - e) * d }
   let sunDisk = null
   function makeSunDisk() {
     const m = new THREE.ShaderMaterial({
@@ -347,9 +357,10 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     const sunTrue = sunNow(), sun = lookOf(sunTrue)
     world.params.sunLook = sunUp(sunTrue) ? [90, 1] : PIN
     world.setSunElevation(sun)
+    { const U = world.sky.uniforms, r = sunTrue * Math.PI / 180; U.uDay.value = dayOf(sunTrue); U.uDaySun.value.set(0, Math.sin(r), -Math.cos(r)) }
     placeSun(sunTrue)
-    const env = clock - lastEnv >= opts.envEvery || sun !== lastSun || clock < lastEnv
-    if (env) { lastEnv = clock; lastSun = sun }
+    const env = clock - lastEnv >= opts.envEvery || sunTrue !== lastSun || clock < lastEnv
+    if (env) { lastEnv = clock; lastSun = sunTrue }
     flushRipples()
     // the page's scene into the lake for this draw
     const parent = scene.parent
@@ -438,7 +449,7 @@ export function createLakeStage({ renderer, scene, camera, stageParts = () => []
     for (const l of [stageKey, rim]) if (l.visible && l.intensity) inPage(l, new THREE.SpotLight(0xffffff, 1, 0, l.angle, l.penumbra, 0))
     if (amb.visible && amb.intensity) extras.add(new THREE.AmbientLight(amb.color.clone().lerp(amb.groundColor, 0.5), amb.intensity))
     // (TRACE_EXPOSURE: the tracers' AgX against the live picture's PBR Neutral, matched on the sky)
-    traced = { envMap, background: envMap, extras, exposure: opts.exposure * world.params.exposure * TRACE_EXPOSURE }
+    traced = { envMap, background: envMap, extras, exposure: opts.exposure * world.params.exposure * TRACE_EXPOSURE * expOf(sunNow()) }   // (expOf: the sun-up skies, as the live draw)
     return traced
   }
 

@@ -101,6 +101,8 @@ uniform float uArch;           // e_table = e * uArch
 uniform vec3 uGainBase, uGainGlow;
 uniform float uGlowW, uGlowH, uBelowFade;
 uniform vec4 uCore;            // glow-core boost: gain, extra green, azimuth width (deg), centre elevation (deg)
+uniform float uDay;            // midviz: 0 = Afterglow's measured dusk sky, 1 = the daytime sky below (a high sun)
+uniform vec3 uDaySun;          // midviz: the true sun direction for the daytime sky (world, unit)
 `;
 export const SKY_FUNCS_GLSL = /* glsl */`
 vec2 ag_skyAE(vec3 d) {        // (|azimuth from sun|, elevation) in degrees
@@ -115,8 +117,23 @@ vec3 ag_skyTable(float a, float e) {
   return texture2D(tSkyLUT, uv).rgb;
 }
 float ag_glowWeight(float a, float e) { return exp(-pow(a / uGlowW, 2.0)) * exp(-max(e, 0.0) / uGlowH); }
+// midviz: a daytime clear sky for a sun well above the horizon, which Afterglow's table (measured at -1 deg)
+// can't give: deep blue at the zenith, paler and whiter toward the horizon, warmer there for a low sun, a
+// forward-scattering glow around the sun. Scene-linear, at the exposure the stage sets for day (about 1)
+vec3 ag_daySky(vec3 d) {
+  float y = max(d.y, 0.0), mu = max(dot(d, uDaySun), 0.0);
+  float h = pow(1.0 - y, 5.0), low = 1.0 - smoothstep(0.08, 0.5, uDaySun.y);
+  vec3 zen = mix(vec3(0.030, 0.100, 0.420), vec3(0.070, 0.130, 0.330), low);
+  vec3 hor = mix(vec3(0.38, 0.54, 0.80), vec3(0.62, 0.56, 0.52), low * 0.7);
+  vec3 c = mix(zen, hor, h);
+  c += vec3(1.0, 0.86, 0.64) * (1.2 * pow(mu, 32.0) + 0.22 * pow(mu, 4.0)) * (0.55 + 0.45 * h);
+  if (d.y < 0.0) c *= mix(1.0, uBelowFade, smoothstep(0.0, 0.1, -d.y));
+  return c;
+}
 // clear sky (no clouds), scene-linear, any direction (below the horizon: the horizon colour, faded)
-vec3 clearSky(vec3 d) {
+vec3 ag_duskSky(vec3 d);
+vec3 clearSky(vec3 d) { vec3 c = ag_duskSky(d); return uDay > 0.0 ? mix(c, ag_daySky(d), uDay) : c; }
+vec3 ag_duskSky(vec3 d) {
   vec2 ae = ag_skyAE(d);
   float e = max(ae.y, 0.0) * uArch;
   vec3 c = ag_skyTable(ae.x, e) * mix(uGainBase, uGainGlow, ag_glowWeight(ae.x, e));
@@ -357,8 +374,15 @@ vec4 ag_clouds(vec3 d) {
   lit = max(lit, uLitBand.w * wTop * wS);        // blue hour: a faint warm underside overhead stays (ref 1's glints)
   rim *= 1.0 - smoothstep(0.0, 0.35, wallF) * 0.85;       // walls: only their foot keeps the underside light
   vec3 col = mix(body * mix(uGainBase, uGainGlow, 0.5 * wS), litC * uGainGlow, rim * lit);
+  // midviz: by day, white cumulus tops and blue-grey shaded bodies, brighter toward the sun
+  if (uDay > 0.0) {
+    float sunF = pow(max(dot(d, uDaySun), 0.0), 6.0);
+    vec3 dayC = mix(vec3(0.36, 0.40, 0.48), vec3(1.05, 1.03, 0.99), clamp(0.3 + 0.7 * rim * lit, 0.0, 1.0)) * (1.0 + 0.6 * sunF);
+    col = mix(col, dayC, uDay);
+  }
+  float dayThin = mix(1.0, 0.65, uDay);   // midviz: fewer, thinner clouds by day, so the blue shows
   col *= 1.0 - uSlab.w * wallF;                            // higher on the wall: darker (self-shadowed toward the camera)
-  float alpha = (1.0 - exp(-D * mix(uLowSky.z, uOpacity, lowSky))) * exp(-s / uFadeKm);
+  float alpha = (1.0 - exp(-D * mix(uLowSky.z, uOpacity, lowSky) * dayThin)) * exp(-s / uFadeKm) * mix(1.0, smoothstep(0.25, 0.75, D), uDay * 0.6);
   return vec4(col, alpha);
 }
 vec3 skyFull(vec3 d) {
@@ -379,6 +403,7 @@ export class SkySystem {
     this.uniforms = {
       tSkyLUT: { value: this.lut.texture }, uSkyLUTSize: { value: new THREE.Vector2(this.lut.W, this.lut.H) },
       uSunDir: { value: new THREE.Vector3(0, -0.017, -1).normalize() }, uSunElevRad: { value: -1 * DEG },
+      uDay: { value: 0 }, uDaySun: { value: new THREE.Vector3(0, 0.4, -0.9).normalize() },
       uArch: { value: 1 }, uGainBase: { value: new THREE.Vector3(1, 1, 1) }, uGainGlow: { value: new THREE.Vector3(1, 1, 1) },
       uGlowW: { value: P.sky.glowWidthDeg }, uGlowH: { value: P.sky.glowHeightDeg }, uBelowFade: { value: P.sky.belowHorizonFade },
       uCloudTime: { value: 0 }, uCloudAlt: { value: C.altitudeKm }, uCover: { value: C.cover }, uCoverTop: { value: C.coverOverhead ?? C.cover }, uSoft: { value: C.softness },
@@ -534,8 +559,24 @@ export class SkySystem {
   }
   setTime(t) { this.uniforms.uCloudTime.value = t; }
 
+  /** midviz: CPU daytime sky (matches the shader's ag_daySky) */
+  daySkyCPU(x, y, z) {
+    const S = this.uniforms.uDaySun.value, yy = Math.max(y, 0), mu = Math.max(0, x * S.x + y * S.y + z * S.z);
+    const h = Math.pow(1 - yy, 5), low = 1 - smoothstep(0.08, 0.5, S.y);
+    const zen = [lerp(0.030, 0.070, low), lerp(0.100, 0.130, low), lerp(0.420, 0.330, low)], hor = [lerp(0.38, 0.62, low * 0.7), lerp(0.54, 0.56, low * 0.7), lerp(0.80, 0.52, low * 0.7)];
+    const g = (1.2 * Math.pow(mu, 32) + 0.22 * Math.pow(mu, 4)) * (0.55 + 0.45 * h), sun = [1.0, 0.86, 0.64];
+    const f = y < 0 ? lerp(1, this.uniforms.uBelowFade.value, smoothstep(0, 0.1, -y)) : 1;
+    return [0, 1, 2].map((i) => (lerp(zen[i], hor[i], h) + sun[i] * g) * f);
+  }
   /** CPU clear sky (matches the shader's clearSky) for direction (x,y,z) */
   clearSkyCPU(x, y, z) {
+    const day = this.uniforms.uDay.value;
+    const c = this.duskSkyCPU(x, y, z);
+    if (!(day > 0)) return c;
+    const n = this.daySkyCPU(x, y, z);
+    return c.map((v, i) => lerp(v, n[i], day));
+  }
+  duskSkyCPU(x, y, z) {
     const U = this.uniforms;
     const hl = Math.hypot(x, z);
     const sx = U.uSunDir.value.x, sz = U.uSunDir.value.z, sl = Math.hypot(sx, sz) || 1;
