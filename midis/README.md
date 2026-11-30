@@ -19,6 +19,7 @@ A curated collection of classical, modern, and video game piano pieces in MIDI f
 | `deb_clai.mid` | Debussy | Clair de Lune |
 | `deb_pass.mid` | Debussy | Passepied |
 | `liz_et2.mid` | Liszt | Etude No. 2 |
+| `mendelssohn_op19_6_venetian_gondola_song.mid` | Mendelssohn | Venetian Gondola Song, Op. 19 No. 6 ††† |
 | `mendelssohn_op30_6_venetian_boat_song.mid` | Mendelssohn | Venetian Boat Song, Op. 30 No. 6 ††† |
 | `mz_331_1.mid` | Mozart | Piano Sonata No. 11, K. 331 |
 | `mz_545_1.mid` | Mozart | Piano Sonata No. 16, K. 545 |
@@ -210,7 +211,7 @@ License: [CC BY-SA 3.0](http://creativecommons.org/licenses/by-sa/3.0/de/deed.en
 
 **Debussy, Arabesque No. 1 and Satie, Gymnopédie No. 1 (marked \*\*):** from the [Mutopia Project](https://www.mutopiaproject.org)'s LilyPond editions, Arabesque typeset by Keith OHara (Mutopia-2011/10/25-1777), Gymnopédie by Evin Robertson (Mutopia-2014/12/14-37), both public domain; the sources are kept unedited in [`tools/mutopia/`](tools/mutopia/) and Mutopia's own MIDI in `shorts-src/`. `node midis/tools/build_shorts.mjs debussy-arabesque-1 satie-gymnopedie-1` builds them, with a performance chosen for these files and not from a recording. Notes: the score's, the Gymnopédie with its repeat played out (78 bars; Mutopia's MIDI plays the 31-bar body once, 47 bars), a key both hands or two voices strike at once played once. Tempo: Gymnopédie ♩=66, a slowing into the first ending's last bars and a ritardando over the last five; Arabesque ♩=104, the printed rit., a tempo, stringendo, Tempo rubato (♩=92), mosso (♩=100), Risoluto and Tempo I as a tempo map, a slowing over the last seven bars. Dynamics: a level per bar after the printed marks and hairpins, the Gymnopédie one step above Satie's pp so it carries outdoors (leaving out the f this edition prints in the accompaniment at bar 9, inside the melody's pp), its chords 20 % under the melody. Sustain pedal: changed every bar in the Gymnopédie, every half bar in the Arabesque. Arabesque 4:18, Gymnopédie 3:37.
 
-**Mendelssohn, Venetian Boat Song, Op. 30 No. 6 (marked †††):** the Mutopia Project's MIDI from Ryan Prince's LilyPond edition (Mutopia-2010/02/03-1741), typeset from the Breitkopf & Härtel 1874-1877 edition and placed in the public domain by the typesetter. The file is unchanged: 578 notes on two piano tracks, 6/8 at a quarter note = 60, 2:45. Source: [Mutopia piece 1741](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1741).
+**Mendelssohn, Venetian Gondola Songs, Op. 19 No. 6 and Op. 30 No. 6 (marked †††):** the Mutopia Project's MIDIs from Ryan Prince's LilyPond editions, typeset from the Breitkopf & Härtel 1874-1877 edition. Op. 19 No. 6 is [Mutopia-2009/06/12-1679](https://www.mutopiaproject.org/ftp/Mendelssohn-BartholdyF/O19/Lieder-ohne-Worte-Venetianisches-Gondellied-Op19-No6/), licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); the file is unchanged: 589 notes on two piano tracks, 6/8 at a quarter note = 60, 2:18. Op. 30 No. 6 is [Mutopia-2010/02/03-1741](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1741), placed in the public domain by the typesetter; the file is unchanged: 578 notes on two piano tracks, 6/8 at a quarter note = 60, 2:45.
 
 **Symphonic works:** [mfiles.co.uk](https://www.mfiles.co.uk)  
 Classical MIDI files for educational use.
