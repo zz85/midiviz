@@ -71,6 +71,8 @@ const THUMB_Z = -0.8, LITTLE_Z = -1.1
 // the hand's move in over the keys for an octave: OCT_IN cm, from keys
 // OCT_FROM cm apart (an octave's centres are 16.5 cm apart) to 3 cm more
 const OCT_IN = 3, OCT_FROM = 12
+// the hand's lowering for a stretch it can't reach, searched in steps of DOWN_STEP cm
+const DOWN_STEP = 0.25, SIDE = 2.5, DOWN_GAIN = 0.5
 export function handDepths(dims) {
   const { FINGERS, KNUCKLE_Y } = dims
   const nat = [0]
@@ -341,8 +343,13 @@ export function createHandDriver(side, dims) {
   // a held key out of reach, or so far sideways the finger would splay.
   // how far the worst pressed finger is out of reach (or splayed past its
   // limit) with the hand as it is and slide as it is set
-  function worstOf(tips, spread) {
+  // (outer: an object, whose .inner takes the turns of the fingers between the
+  // thumb and the little finger, left out of the worst: turned past their
+  // limit they are held at it and land at their keys' own depth a little to
+  // the side, where a finger out of reach can't land)
+  function worstOf(tips, spread, outer = null) {
     let worst = 0
+    if (outer) outer.inner = 0
     for (const f of [1, 2, 3, 4, 5]) {
       const d = FINGERS[f], t = tips[f - 1]
       if (!(t.press > 0.2)) continue
@@ -352,7 +359,7 @@ export function createHandDriver(side, dims) {
       worst = Math.max(worst, _b.length() - chainReach(d.len, d.k, 0.3))
       const [nx, nz] = rot(NEUTRAL[f - 1][0], NEUTRAL[f - 1][1], hand.yaw)
       const ang = Math.atan2(nx * _b.z - nz * _b.x, nx * _b.x + nz * _b.z), over = Math.abs(ang) - (SPLAY.held[f] + spread * (SPLAY.max[f] - SPLAY.held[f]))
-      if (over > 0) worst = Math.max(worst, Math.hypot(_b.x, _b.z) * Math.sin(over))
+      if (over > 0) { const e = Math.hypot(_b.x, _b.z) * Math.sin(over); if (outer && f > 1 && f < 5) outer.inner = Math.max(outer.inner, e); else worst = Math.max(worst, e) }
     }
     return worst
   }
@@ -400,6 +407,30 @@ export function createHandDriver(side, dims) {
       let a = 0, b = 1
       for (let it = 0; it < 10; it++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (need(m1) <= need(m2)) b = m2; else a = m1 }
       slideGoal.copy(full).multiplyScalar((a + b) / 2)
+    }
+    // Still out of reach on a wide stretch (an octave on black keys: the
+    // little finger hangs down to them from knuckles ~4 cm above, and a
+    // 5.6 cm finger reaches ~4 cm out from there), the hand comes down over
+    // the keys, as a pianist's flattens for it: to the highest place, down
+    // to the clamp above, that leaves the worst finger least out of reach,
+    // with the slide along the keys found again there (within SIDE cm), the
+    // fingers between turned no further than before. Only where that brings
+    // the worst finger DOWN_GAIN cm or more nearer: a little nearer, the
+    // placement the fit chose did as well at the keys.
+    if (worst > 0 && pressing2 && spread > 0) {
+      const g = slideGoal.clone(), o = {}
+      slide.copy(g); const w0 = worstOf(tips, spread, o), i0 = o.inner
+      const cost = (x, y) => { slide.set(x, y, g.z); const w = worstOf(tips, spread, o); return Math.max(w, o.inner - i0) }
+      if (w0 > 0.05) {
+        const atY = y => {
+          let a = g.x - SIDE, b = g.x + SIDE
+          for (let it = 0; it < 10; it++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (cost(m1, y) <= cost(m2, y)) b = m2; else a = m1 }
+          return [cost((a + b) / 2, y), (a + b) / 2]
+        }
+        let best = [w0, g.x], bestY = g.y
+        for (let y = g.y; y >= -2 - 1e-6; y -= DOWN_STEP) { const r = atY(y); if (r[0] < best[0] - 0.05) { best = r; bestY = y } }
+        if (best[0] < w0 - DOWN_GAIN) slideGoal.set(best[1], bestY, g.z)
+      }
     }
     slide.copy(saved)
     return slideGoal
