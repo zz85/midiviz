@@ -16,6 +16,7 @@ export const SHELL = String.raw`
 <div id="presetPeek"><img alt=""><span></span></div>
 <div id="topRight" class="ui">
   <button class="pill" id="cameraBtn"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg>Camera</button>
+  <button class="pill" id="lessonBtn" title="Lesson: falling notes, finger numbers, lit keys, top-down or first-person view, pause at each chord"><svg viewBox="0 0 24 24"><path d="M3 5h18v10H3zm2 2v6h2V7zm4 0v6h2V7zm4 0v6h2V7zm4 0v6h2V7zM8 17h8v2H8z"/></svg>Lesson</button>
   <button class="pill" id="outfitBtn" title="Outfits"><svg viewBox="0 0 24 24"><path d="M9 3 4 6l2 4 2-1v12h8V9l2 1 2-4-5-3a3 3 0 0 1-6 0z"/></svg>Outfit</button>
   <button class="pill" id="moreBtn" title="More: visuals, hall, render, share"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>More</button>
   <button class="pill" id="perfBtn" title="Performance: how she moves - body, head and eyes, hands and arms, bench"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2.5"/><path d="M6 21l2.5-9-3-2 1-2 4 2h3l4-2 1 2-3 2 2.5 9h-2.4l-2.1-7h-1l-2.1 7z"/></svg>Performance</button>
@@ -28,6 +29,7 @@ export const SHELL = String.raw`
 <div id="outfitPop" class="pop ui"><div class="sect">Outfits</div><div id="outfitGrid"></div></div>
 <div id="morePop" class="pop ui">
   <div class="item" data-open="perfPop">Performance: body, head, hands, bench</div>
+  <div class="item" data-open="lessonPop">Lesson: falling notes, fingers, pause at each chord</div>
   <div class="item" data-open="visualsPop">Visuals: pianist, stage, post-processing</div>
   <div class="item" data-open="audioPop">Hall: room, reverb, applause</div>
   <div class="item" data-open="renderPop">Render a video</div>
@@ -51,8 +53,12 @@ export const SHELL = String.raw`
   <div class="field" title="The strings, plate and dampers inside the case are the slowest part of the stage to path trace. Each shot is checked for how much of its frame they fill (pianist/director.js, stringsShare): Mostly avoid leaves out the shots where they fill over 10 % (from above, over the shoulder, the hammers); Avoid leaves out any over 4 % (then the hands are filmed along the keys and from the side, her face and figure from low or level)"><label>Inside the piano</label><select id="dirStrings"><option value="show" selected>Show it</option><option value="mostly">Mostly avoid (faster path tracing)</option><option value="strict">Avoid (fastest path tracing)</option></select></div>
   <label class="chk" title="Off: the director leaves out every close or medium shot that shows her feet or the pedals clearly in the frame (pianist/director.js showsFeet): the pedal shots, and framings such as over the shoulder and the hands from her right; in a Short also the hands from the side"><input type="checkbox" id="dirPedals" checked> Feet and pedal shots</label>
   <div class="field" title="The first shot. Wide: the whole stage from high behind her, looking past the piano to the back wall (#030's candle-chamber establishing shot), a slow push in for 7 s (5.5 s in a Short), then the plan as usual. Automatic: wide on the Candlelit chamber, else the usual opening (wide from the hall for a film, straight onto the hands for a Short)"><label>Opening shot</label><select id="dirOpen"><option value="auto" selected>Automatic</option><option value="usual">Usual</option><option value="wide">The whole stage, wide</option></select></div>
-  <label class="chk" title="#030's lesson mode: notes in each hand's colour travel down a lane onto the keys she plays, with the finger numbers on them, lit keys and particles. The camera, the notes, the background and the particles are in the studio's Lesson folders (the ${'`'} key)"><input type="checkbox" id="lessonOn"> Lesson mode (falling notes)</label>
   <label class="chk"><input type="checkbox" id="shotLbl"> Show shot names</label>
+</div>
+<div id="lessonPop" class="pop ui">
+  <div class="sect">Lesson mode</div>
+  <label class="chk" title="#030's lesson mode: notes in each hand's colour travel down a lane onto the keys she plays, with the finger numbers on them, lit keys and particles. The camera, the notes, the background and the particles are in the studio's Lesson folders (the ${'`'} key)"><input type="checkbox" id="lessonOn"> Lesson mode (falling notes)</label>
+  <div id="lessonMenu"></div>
 </div>
 <div id="visualsPop" class="pop ui">
   <div class="item" id="resetAll" title="Every option back to its default (the song and its position are kept)">↺ Restore all defaults</div>

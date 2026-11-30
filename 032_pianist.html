@@ -162,6 +162,7 @@
     @keyframes tapFx { 0% { opacity: 0.95; transform: scale(0.8); } 30% { opacity: 0.95; transform: scale(1); } 100% { opacity: 0; transform: scale(1.35); } }
     #visualsPop { right: 12px; width: 250px; }
     #perfPop { width: 260px; }
+    #lessonPop { width: 260px; }
     #audioPop, #renderPop { width: 260px; }
     #exPreview { display: block; width: calc(100% - 32px); margin: 2px 16px 6px; aspect-ratio: 16 / 9; height: auto; border-radius: 6px; background: #000; }
     .field > label .val { float: right; color: #8f8f8f; font-variant-numeric: tabular-nums; }
@@ -232,6 +233,7 @@
   <div id="presetPeek"><img alt=""><span></span></div>
   <div id="topRight" class="ui">
     <button class="pill" id="cameraBtn"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg>Camera</button>
+    <button class="pill" id="lessonBtn" title="Lesson: falling notes, finger numbers, lit keys, top-down or first-person view, pause at each chord"><svg viewBox="0 0 24 24"><path d="M3 5h18v10H3zm2 2v6h2V7zm4 0v6h2V7zm4 0v6h2V7zm4 0v6h2V7zM8 17h8v2H8z"/></svg>Lesson</button>
     <button class="pill" id="outfitBtn" title="Outfits"><svg viewBox="0 0 24 24"><path d="M9 3 4 6l2 4 2-1v12h8V9l2 1 2-4-5-3a3 3 0 0 1-6 0z"/></svg>Outfit</button>
     <button class="pill" id="moreBtn" title="More: visuals, hall, render, share"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>More</button>
     <button class="pill" id="perfBtn" title="Performance: how she moves - body, head and eyes, hands and arms, bench"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2.5"/><path d="M6 21l2.5-9-3-2 1-2 4 2h3l4-2 1 2-3 2 2.5 9h-2.4l-2.1-7h-1l-2.1 7z"/></svg>Performance</button>
@@ -243,6 +245,7 @@
   <div id="outfitPop" class="pop ui"><div class="sect">Outfits</div><div id="outfitGrid"></div></div>
   <div id="morePop" class="pop ui">
     <div class="item" data-open="perfPop">Performance: body, head, hands, bench</div>
+    <div class="item" data-open="lessonPop">Lesson: falling notes, fingers, pause at each chord</div>
     <div class="item" data-open="visualsPop">Visuals: pianist, stage, post-processing</div>
     <div class="item" data-open="audioPop">Hall: room, reverb, applause</div>
     <div class="item" data-open="renderPop">Render a video</div>
@@ -271,8 +274,12 @@
     <label class="chk" title="In the park, with the sun low (golden hour, magic hour, dawn, morning): a wide, low shot from the far side of her, the sun beside her in the frame, for its light shafts and lens flare. Follows the sun's bearing and the hour"><input type="checkbox" id="dirSun"> Shots into the sun (park)</label>
     <label class="chk" title="Off: each shot frames her as it starts and holds still while she moves. On: the camera operator follows her head"><input type="checkbox" id="camFollow"> Follow her movement</label>
     <div class="field" title="Which shot sizes the director may use"><label>Shots</label><div class="sizeChk"><label><input type="checkbox" id="dirFar" checked> Far</label><label><input type="checkbox" id="dirMed" checked> Medium</label><label><input type="checkbox" id="dirClose" checked> Close</label></div></div>
-    <label class="chk" title="#030's lesson mode: notes in each hand's colour travel down a lane onto the keys she plays, with the finger numbers on them, lit keys and particles. The camera, the notes, the background and the particles are in the studio's Lesson folders (the ` key)"><input type="checkbox" id="lessonOn"> Lesson mode (falling notes)</label>
     <label class="chk"><input type="checkbox" id="shotLbl"> Show shot names</label>
+  </div>
+  <div id="lessonPop" class="pop ui">
+    <div class="sect">Lesson mode</div>
+    <label class="chk" title="#030's lesson mode: notes in each hand's colour travel down a lane onto the keys she plays, with the finger numbers on them, lit keys and particles. The camera, the notes, the background and the particles are in the studio's Lesson folders (the ` key)"><input type="checkbox" id="lessonOn"> Lesson mode (falling notes)</label>
+    <div id="lessonMenu"></div>
   </div>
   <div id="visualsPop" class="pop ui">
     <div class="item" id="resetAll" title="Every option back to its default (the song and its position are kept)">↺ Restore all defaults</div>
@@ -517,7 +524,8 @@
     import { buildGrandPiano, LOW, HIGH, DIM } from './concertstage/concert-grand.js'
     import { loadUprightPiano } from './pianist/upright-piano.js'
     import { loadAfterglowPiano } from './pianist/afterglow-piano.js'
-    import { createLessonView, createLessonMode, LESSON_VIEWS } from './pianist/lesson.js'
+    import { createLessonView, createLessonMode, LESSON_VIEWS, fillLessonMenu } from './pianist/lesson.js'
+    import { loadBakedFingering, bakedFingeringAssets } from './pianist/fingering-bake.js'
     import { loadCharacter } from './pianist/character.js'
     import { loadAltCharacter, MODELS } from './pianist/alt-model.js'
     import { graftPianistHands } from './pianist/hand-graft.js'
@@ -1377,7 +1385,7 @@
     controls.addEventListener('end', () => { camTouched = performance.now(); clearTimeout(camSnapT); camSnapT = setTimeout(snapCam, 800) })
 
     // popups
-    const pops = { songsBtn: 'songsPop', cameraBtn: 'cameraPop', perfBtn: 'perfPop', visualsBtn: 'visualsPop', audioBtn: 'audioPop', renderBtn: 'renderPop', outfitBtn: 'outfitPop', moreBtn: 'morePop' }
+    const pops = { songsBtn: 'songsPop', cameraBtn: 'cameraPop', lessonBtn: 'lessonPop', perfBtn: 'perfPop', visualsBtn: 'visualsPop', audioBtn: 'audioPop', renderBtn: 'renderPop', outfitBtn: 'outfitPop', moreBtn: 'morePop' }
     // the right-hand menus open under their own pill
     for (const [b, p] of Object.entries(pops)) {
       if (b === 'songsBtn') continue
@@ -1446,6 +1454,7 @@
           : $('sf').value === 'modal-piano' ? ['modal-piano/worklet.js', 'modal-piano/piano-core.js', 'modal-piano/data/steinway-d.json'] : [$('sf').value]
         const urls = [...SONGS.map(x => x[0]), ...sound,
           ...['character.json', 'character.bin', 'skin.jpg', 'eye.png', 'eyebrow.png', 'eyelashes.png'].map(f => 'pianist/assets/' + f)]
+        urls.push(...await bakedFingeringAssets(SONGS.map(x => x[0])))
         for (const k of presetKeys) urls.push(`pianist/assets/presets/${k}.webp`)
         if (/\.sf3$/.test($('sf').value)) urls.push('vendor/spessasynth/spessasynth_core.bundle.js')
         urls.push('vendor/oxisynth/oxisynth_bg.wasm', 'pianist/icon-192.png', 'pianist/icon-512.png')
@@ -1842,15 +1851,26 @@
     // check runs on this thread in slices of a few ms (the import map that
     // gives hand-driver.js its three.js doesn't reach workers); exports wait
     // for it
-    async function fingerInWorker(notes) {
+    async function fingerInWorker(notes, source = songFile, bytes = null) {
       const job = ++fingerJob
       const hr = assignHands(notes, song?.trackNames, $('hands').value)
       handsSource = hr.source
       $('handsV') && ($('handsV').textContent = handsSource === 'tracks' ? `from the ${hr.by === 'staves' ? 'staves' : 'tracks'}` : handsSource === 'crossings' ? `${hr.passages.length} crossing${hr.passages.length === 1 ? '' : 's'} from the ${hr.by === 'staves' ? 'staves' : 'tracks'}` : 'automatic')
-      fingerWorker?.terminate()
+      fingerWorker?.terminate(); fingerWorker = null
+      const chopin = $('fingering')?.value === 'chopin', check = !!$('replanOn')?.checked
+      const handSize = fingeringHandSize(ch, rig, params.get('handsize'))
+      const baked = await loadBakedFingering(source, notes.length, { handMode: $('hands').value, fingering: chopin ? 'chopin' : 'standard', handSize, replan: check, bytes })
+      if (job !== fingerJob) return
+      if (baked) {
+        window.__pianist.fingeringSource = 'baked'
+        applyFingering(notes, baked)
+        $('replanV') && ($('replanV').textContent = 'baked fingering')
+        fingered = true
+        return
+      }
+      window.__pianist.fingeringSource = 'worker'
       const w = fingerWorker = newFingerWorker()
       const done = () => { w.terminate(); if (fingerWorker === w) fingerWorker = null }
-      const chopin = $('fingering')?.value === 'chopin', check = !!$('replanOn')?.checked
       const input = notes.map(n => ({ pitch: n.midi, on: n.time, off: n.time + n.duration, velocity: n.velocity, ...(n.hand ? { hand: n.hand } : {}) }))
       const rows = await fingerRows(w, input, chopin)
       if (job !== fingerJob) return
@@ -1884,7 +1904,7 @@
         song = s; fingered = false; played = null; earNotes = null; fingerSched = null; ++fingerBake; if (fromFingers()) ensureEar(); showPerformed()
         attachLiner(midi, songFile || name, s.duration)
         rig.clear()
-        fingerInWorker(s.notes)
+        fingerInWorker(s.notes, songFile, buffer)
         await ensureSound()
         sch.load(s); loaded = s; sch.speed = speeds[speedI]
         if (at > 0 && at < s.duration) sch.seek(at)
@@ -2013,7 +2033,18 @@
       return Promise.all(jobs).then(() => { if (skin || !jobs.length) applyLook() })
     } })
     // lesson mode on the main view: #030's falling notes on the keys she plays (pianist/lesson.js), in the studio's Lesson folder
-    lessonMode = createLessonMode(settings, lesson, { camera, bokeh })
+    lessonMode = createLessonMode(settings, lesson, { camera, bokeh, transport: {
+      time: songNow,
+      playing: () => !!scheduler?.playing,
+      toggle: togglePlay,
+      pauseAt(t) {
+        if (!scheduler || !song) return
+        if (scheduler.playing) scheduler.pause()
+        setPlaying(false)
+        seekTo(t)
+      },
+    } })
+    fillLessonMenu(settings, $('lessonMenu'))
     window.__settings = settings
     // the studio panel (ui/studio.js): every setting, drawn from the schema, with the hands' baked tracks,
     // on ?studio=1 or the ` key; the menus keep the short list (ui/menus.js PIANIST_TAIL), the rest is there
@@ -2697,11 +2728,12 @@
       window.__shot = async () => {
         const file = params.get('song')
         if (file) {
-          const s = midiToSchedule(new Midi(await (await fetch(file)).arrayBuffer()))
+          const bytes = await (await fetch(file)).arrayBuffer()
+          const s = midiToSchedule(new Midi(bytes))
           s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= LOW && n.midi <= HIGH)
           pedalSong(s)
           song = s
-          fingerInWorker(s.notes)
+          fingerInWorker(s.notes, file, bytes)
           for (let i = 0; i < +(params.get("fingerwait") || 400) && !fingered; i++) await new Promise(r => setTimeout(r, 50))
         }
         const T = +(params.get('t') || 0)

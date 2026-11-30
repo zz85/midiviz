@@ -122,6 +122,7 @@ body.shotlbl #shotName { display: block; }
 @keyframes tapFx { 0% { opacity: 0.95; transform: scale(0.8); } 30% { opacity: 0.95; transform: scale(1); } 100% { opacity: 0; transform: scale(1.35); } }
 #visualsPop { right: 12px; width: 250px; }
 #perfPop { width: 260px; }
+#lessonPop { width: 260px; }
 #audioPop, #renderPop { width: 260px; }
 /* #045: path-traced stills */
 #ptPop { width: 290px; }

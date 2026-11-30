@@ -29,7 +29,8 @@ import { installAcoustics, offlineHall, acousticParams, rt60Of, ROOMS, SEATS } f
 import { buildGrandPiano, LOW, HIGH, DIM, FINISHES } from '../concertstage/concert-grand.js'
 import { loadUprightPiano } from '../pianist/upright-piano.js'
 import { loadAfterglowPiano } from '../pianist/afterglow-piano.js'
-import { createLessonView, createLessonMode, LESSON_VIEWS } from '../pianist/lesson.js'
+import { createLessonView, createLessonMode, LESSON_VIEWS, fillLessonMenu } from '../pianist/lesson.js'
+import { loadBakedFingering, bakedFingeringAssets } from '../pianist/fingering-bake.js'
 import { loadCharacter } from '../pianist/character.js'
 import { loadAltCharacter, MODELS } from '../pianist/alt-model.js'
 import { graftPianistHands } from '../pianist/hand-graft.js'
@@ -989,7 +990,7 @@ export async function boot(plug = {}) {
     controls.addEventListener('end', () => { camTouched = performance.now(); clearTimeout(camSnapT); camSnapT = setTimeout(snapCam, 800) })
 
     // popups
-    const pops = { songsBtn: 'songsPop', cameraBtn: 'cameraPop', perfBtn: 'perfPop', visualsBtn: 'visualsPop', audioBtn: 'audioPop', renderBtn: 'renderPop', ptBtn: 'ptPop', outfitBtn: 'outfitPop', moreBtn: 'morePop' }
+    const pops = { songsBtn: 'songsPop', cameraBtn: 'cameraPop', lessonBtn: 'lessonPop', perfBtn: 'perfPop', visualsBtn: 'visualsPop', audioBtn: 'audioPop', renderBtn: 'renderPop', ptBtn: 'ptPop', outfitBtn: 'outfitPop', moreBtn: 'morePop' }
     // the right-hand menus open under their own pill
     for (const [b, p] of Object.entries(pops)) {
       if (b === 'songsBtn') continue
@@ -1056,6 +1057,7 @@ export async function boot(plug = {}) {
         const abs = u => new URL(encodeURI(u), location.href).href
         const urls = [...SONGS.map(x => x[0]), $('sf').value,
           ...['character.json', 'character.bin', 'skin.jpg', 'eye.png', 'eyebrow.png', 'eyelashes.png'].map(f => 'pianist/assets/' + f)]
+        urls.push(...await bakedFingeringAssets(SONGS.map(x => x[0])))
         for (const k of presetKeys) urls.push(`pianist/assets/presets/${k}.webp`)
         if (/\.sf3$/.test($('sf').value)) urls.push('vendor/spessasynth/spessasynth_core.bundle.js')
         urls.push('vendor/oxisynth/oxisynth_bg.wasm', 'pianist/icon-192.png', 'pianist/icon-512.png')
@@ -1422,21 +1424,18 @@ export async function boot(plug = {}) {
     // (Performance > Hands, the default, ?hands=crossings), the file's own split where its
     // tracks name the hands (?hands=tracks), or the fingering's throughout (?hands=auto)
     let handsSource = 'auto'
-    function fingerInWorker(notes) {
+    async function fingerInWorker(notes, source = songFile, bytes = null) {
       const job = ++fingerJob
       const hr = assignHands(notes, song?.trackNames, $('hands').value)
       handsSource = hr.source
       $('handsV') && ($('handsV').textContent = handsSource === 'tracks' ? `from the ${hr.by === 'staves' ? 'staves' : 'tracks'}` : handsSource === 'crossings' ? `${hr.passages.length} crossing${hr.passages.length === 1 ? '' : 's'} from the ${hr.by === 'staves' ? 'staves' : 'tracks'}` : 'automatic')
-      fingerWorker?.terminate()
-      const url = new URL('../fingering/fingering.js', import.meta.url).href
-      const src = `import { fingerPiece, CHOPIN } from ${JSON.stringify(url)}
-        onmessage = e => { const o = e.data.chopin ? { ...CHOPIN } : {}; if (e.data.handSize) o.handSize = e.data.handSize; const r = fingerPiece(e.data.notes, o); postMessage(r.notes.map(n => [n.hand, n.finger || 0, n.release, n.shared])) }`
-      fingerWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' })
-      fingerWorker.onmessage = e => {
+      fingerWorker?.terminate(); fingerWorker = null
+      const handSize = fingeringHandSize(ch, rig, params.get('handsize'))
+      const chopin = $('fingering')?.value === 'chopin'
+      const applyRows = rows => {
         if (job !== fingerJob) return
-        lesson.setNotes(notes, e.data)
-        const out = notes.map((n, i) => { const [h, f, rel, sh] = e.data[i]; return { pitch: n.midi, on: n.time, off: n.time + n.duration, release: rel, hand: h, finger: f, velocity: n.velocity, ...(sh ? { shared: sh } : {}) } })
-        fingerWorker.terminate(); fingerWorker = null
+        lesson.setNotes(notes, rows)
+        const out = notes.map((n, i) => { const [h, f, rel, sh] = rows[i]; return { pitch: n.midi, on: n.time, off: n.time + n.duration, release: rel, hand: h, finger: f, velocity: n.velocity, ...(sh ? { shared: sh } : {}) } })
         rig.setNotes(out)
         dirSource = {
           duration: out.reduce((m, n) => Math.max(m, n.off), 0), ...rig.form(), energyAt: rig.music.energyAt,
@@ -1446,7 +1445,20 @@ export async function boot(plug = {}) {
         director.setSong(dirSource); director2?.setSong(dirSource)
         fingered = true
       }
-      fingerWorker.postMessage({ chopin: $('fingering')?.value === 'chopin', handSize: fingeringHandSize(ch, rig, params.get('handsize')), notes: notes.map(n => ({ pitch: n.midi, on: n.time, off: n.time + n.duration, velocity: n.velocity, ...(n.hand ? { hand: n.hand } : {}) })) })
+      const baked = await loadBakedFingering(source, notes.length, { handMode: $('hands').value, fingering: chopin ? 'chopin' : 'standard', handSize, bytes })
+      if (job !== fingerJob) return
+      if (baked) { window.__pianist.fingeringSource = 'baked'; applyRows(baked); return }
+      window.__pianist.fingeringSource = 'worker'
+      const url = new URL('../fingering/fingering.js', import.meta.url).href
+      const src = `import { fingerPiece, CHOPIN } from ${JSON.stringify(url)}
+        onmessage = e => { const o = e.data.chopin ? { ...CHOPIN } : {}; if (e.data.handSize) o.handSize = e.data.handSize; const r = fingerPiece(e.data.notes, o); postMessage(r.notes.map(n => [n.hand, n.finger || 0, n.release, n.shared])) }`
+      const w = fingerWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' })
+      w.onmessage = e => {
+        if (job !== fingerJob) return
+        w.terminate(); if (fingerWorker === w) fingerWorker = null
+        applyRows(e.data)
+      }
+      w.postMessage({ chopin, handSize, notes: notes.map(n => ({ pitch: n.midi, on: n.time, off: n.time + n.duration, velocity: n.velocity, ...(n.hand ? { hand: n.hand } : {}) })) })
     }
     let fingered = false
     async function loadSong(buffer, name, at = 0) {
@@ -1465,7 +1477,7 @@ export async function boot(plug = {}) {
         plug.onSong?.(s, midi, app)
         attachLiner(midi, songFile || name, s.duration)
         rig.clear()
-        fingerInWorker(s.notes)
+        fingerInWorker(s.notes, songFile, buffer)
         await ensureSound()
         sch.load(s); sch.speed = speeds[speedI]
         if (at > 0 && at < s.duration) sch.seek(at)
@@ -1601,7 +1613,18 @@ export async function boot(plug = {}) {
       return Promise.all(jobs).then(() => { if (skin || !jobs.length) applyLook() })
     } })
     // lesson mode on the main view: #030's falling notes on the keys she plays (pianist/lesson.js), in the studio's Lesson folder
-    lessonMode = createLessonMode(settings, lesson, { camera, bokeh, available: !GPU })   // (its shaders are GLSL: not on the WebGPU renderer)
+    lessonMode = createLessonMode(settings, lesson, { camera, bokeh, available: !GPU, transport: {
+      time: songNow,
+      playing: () => !!scheduler?.playing,
+      toggle: togglePlay,
+      pauseAt(t) {
+        if (!scheduler || !song) return
+        if (scheduler.playing) scheduler.pause()
+        setPlaying(false)
+        seekTo(t)
+      },
+    } })   // (its shaders are GLSL: not on the WebGPU renderer)
+    if (GPU) $('lessonBtn').hidden = true; else fillLessonMenu(settings, $('lessonMenu'))
     // the studio panel (ui/studio.js): every setting, drawn from the schema, with the hands' baked tracks,
     // on ?studio=1 or the ` key; the menus keep the short list (ui/menus.js PIANIST_TAIL), the rest is there
     // the two piano models' parameters as studio sections, live on the active model
@@ -2464,14 +2487,15 @@ export async function boot(plug = {}) {
       window.__shot = async () => {
         const file = params.get('song')
         if (file) {
-          const midi = new Midi(await (await fetch(file)).arrayBuffer()), s = midiToSchedule(midi)
+          const bytes = await (await fetch(file)).arrayBuffer()
+          const midi = new Midi(bytes), s = midiToSchedule(midi)
           s.tempos = (midi.header.tempos || []).map(x => ({ time: x.time ?? midi.header.ticksToSeconds(x.ticks), bpm: x.bpm }))
           s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= LOW && n.midi <= HIGH)
           s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
           s.beats = beatsFromMidi(midi); pedalSong(s)
           song = s
           await plug.onSong?.(s, midi, app)
-          fingerInWorker(s.notes)
+          fingerInWorker(s.notes, file, bytes)
           for (let i = 0; i < 400 && !fingered; i++) await new Promise(r => setTimeout(r, 50))
         }
         const T = +(params.get('t') || 0)

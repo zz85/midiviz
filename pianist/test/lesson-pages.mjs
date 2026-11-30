@@ -31,12 +31,31 @@ for (const [page, ready] of PAGES) for (const [cam, dir] of CASES) {
     const folderOf = name => [...st.querySelectorAll('.tp-fldv')].find(f => f.querySelector('.tp-fldv_t')?.textContent === name)
     const folder = folderOf('Lesson'), fx = folderOf('Lesson particles')
     const shown = f => f ? [...f.querySelectorAll('.tp-lblv')].filter(e => !e.closest('.tp-v-hidden')).length : 0
-    return { on: S.get('lesson'), cam: S.get('lessonCam'), dir: S.get('lessonDir'), tilt: S.get('lessonTilt'), n: shown(folder), nfx: shown(fx), menu: document.getElementById('lessonOn')?.checked, particles: window.__lesson?.view.particles ?? -1, q: S.query(location.search).toString(), notes: window.__lesson?.view.count ?? -1, keys: window.__lesson?.view.on?.size ?? -1, group: window.__lesson?.view.group.visible }
+    const study = document.querySelector('.lessonStudy')
+    return { on: S.get('lesson'), cam: S.get('lessonCam'), dir: S.get('lessonDir'), tilt: S.get('lessonTilt'), n: shown(folder), nfx: shown(fx), menu: document.getElementById('lessonOn')?.checked, particles: window.__lesson?.view.particles ?? -1, q: S.query(location.search).toString(), notes: window.__lesson?.view.count ?? -1, keys: window.__lesson?.view.on?.size ?? -1, group: window.__lesson?.view.group.visible, study: !!study && !study.hidden, guide: study?.querySelector('.lessonGuide')?.textContent || '', fingerSource: window.__pianist?.fingeringSource || '' }
   })
   check(r.on && r.cam === cam && r.dir === dir, `${tag} read from the link (tilt ${r.tilt})`)
   check(r.notes > 0 && r.group === false, `${tag} ${r.notes} notes on the lane, ${r.keys} keys lit; the lane hidden between frames`)
   check(r.n >= 19 && r.nfx === 11, `${tag} Lesson folder with ${r.n} bindings, Lesson particles with ${r.nfx}`)
   check(r.menu === true, `${tag} the Camera menu's Lesson mode checkbox is on`)
+  check(r.study && /^Chord \d+ of \d+ ·/.test(r.guide), `${tag} study controls show notes and fingers: ${r.guide}`)
+  check(r.fingerSource === 'baked', `${tag} bundled song uses baked fingering (${r.fingerSource || 'unknown'})`)
+  if (cam === 'first') {
+    const stepped = await p.evaluate(async () => {
+      const root = document.querySelector('.lessonStudy'), before = root.querySelector('.lessonGuide').textContent
+      root.querySelector('[data-step="1"]').click()
+      await new Promise(r => setTimeout(r, 300))
+      return { before, after: root.querySelector('.lessonGuide').textContent, play: root.querySelector('[data-play]').textContent }
+    })
+    check(/^Chord \d+ of \d+ ·/.test(stepped.after) && stepped.play === 'Resume', `${tag} Next chord pauses on the chord already previewed in the guide`)
+    await p.evaluate(() => document.querySelector('.lessonStudy [data-play]').click())
+    await p.evaluate(() => window.__settings.set('lessonAutoPause', true))
+    let autoPaused = true
+    try { await p.waitForFunction(() => document.querySelector('.lessonStudy [data-play]')?.textContent === 'Resume', null, { timeout: 5000 }) }
+    catch { autoPaused = false }
+    check(autoPaused, `${tag} Auto-pause stops at the following chord`)
+    await p.evaluate(() => { window.__settings.set('lessonAutoPause', false); document.querySelector('.lessonStudy [data-play]').click() })
+  }
   check(r.particles > 50, `${tag} ${r.particles} curl particles alive`)
   check(/lesson=1/.test(r.q) && (cam === 'first' || r.q.includes(`lcam=${cam}`)) && (dir === 'fall' || r.q.includes(`ldir=${dir}`)), `${tag} kept in the address bar: ${r.q.split('&').filter(x => /^l/.test(x)).join('&')}`)
   await p.screenshot({ path: `${OUT}${page.slice(0, 3)}_${cam}_${dir}.png` })

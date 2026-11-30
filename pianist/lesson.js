@@ -21,6 +21,7 @@
 // the lane, end() puts both back, so a still or the other half of a Short keeps
 // the concert picture.
 import * as THREE from 'three'
+import { createLessonStudy } from './lesson-study.js'
 
 export const LANE_LEN = 150, LOOKAHEAD = 2.6   // cm of lane, seconds it shows
 const PHASE = 6                                // seconds per direction in the phased notes
@@ -426,7 +427,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   const api = {
     group,
     /** the song's notes (sorted by time) and the fingering's [hand, finger] per note */
-    setNotes(ns, hf) { notes = ns || []; hands = hf || null },
+    setNotes(ns, hf) { notes = ns || []; hands = hf || null; api.notes = notes; api.hands = hands },
     setColors({ R, L }) { if (R) handColor.R.set(R); if (L) handColor.L.set(L) },
     /** dir: one of LESSON_DIRS; labels: the hand or finger in each note */
     setOptions(o = {}) {
@@ -591,6 +592,8 @@ export function lessonSection({ available = true } = {}) {
         title: "How far the lane rises behind the keys, about the line where the notes land: 0° flat on the piano, 62° nearly upright (#030's First Person), 90° a wall. Picking a camera sets its own angle" },
       { key: 'lessonAhead', el: null, type: 'range', min: 1, max: 6, step: 0.1, default: LOOKAHEAD, url: 'lahead', label: 'Seconds shown', format: v => `${(+v).toFixed(1)} s`,
         title: 'How far ahead the lane shows the notes: fewer seconds, faster notes' },
+      { key: 'lessonAutoPause', el: null, type: 'bool', default: false, url: 'lautopause', label: 'Pause at each chord',
+        title: 'Stop on every onset group so its lit keys and finger numbers can be studied; Resume continues to the next chord' },
       { key: 'lessonLabels', el: null, type: 'bool', default: true, url: 'llabels', label: 'Finger numbers', title: 'The finger (1 to 5) in a disc at the leading end of each note, or L / R where the fingering has none' },
       { key: 'lessonBare', el: null, type: 'bool', default: true, url: 'lbare', label: 'Keyboard only', title: "The piano's case hidden, as #030's lesson mode: the keys, her and the lane" },
       { key: 'lessonBg', el: null, type: 'select', default: 'grey', url: 'lbg', label: 'Background', options: [['grey', 'Grey bed under the lane'], ['clear', 'Transparent (the stage shows through)']],
@@ -647,7 +650,7 @@ export function lessonFxSection({ available = true } = {}) {
  * and turns the depth of field off, and after() gives the page back its camera and bokeh, so
  * the director, orbit and stills carry on as if nothing was drawn.
  */
-export function createLessonMode(settings, lesson, { camera, bokeh = null, available = true } = {}) {
+export function createLessonMode(settings, lesson, { camera, bokeh = null, available = true, transport = null } = {}) {
   if (!settings.item('lesson')) settings.add(lessonSection({ available }))
   if (!settings.item('lessonCurl')) settings.add(lessonFxSection({ available }))
   const S = settings
@@ -673,6 +676,7 @@ export function createLessonMode(settings, lesson, { camera, bokeh = null, avail
     active: () => available && !!S.get('lesson'),
     before(t, viewportH = 600) {
       drawn = false
+      api.study?.update(t)
       if (!api.active()) return false
       const cam = S.get('lessonCam'), own = cam !== 'page'
       lesson.setTilt(+S.get('lessonTilt'))
@@ -699,6 +703,45 @@ export function createLessonMode(settings, lesson, { camera, bokeh = null, avail
       drawn = false
     },
   }
+  api.study = createLessonStudy(S, lesson, transport, { active: api.active })
   globalThis.__lesson = { mode: api, view: lesson }   // (for the tests)
   return api
+}
+
+/**
+ * The Lesson pill's menu: the controls a student needs, bound both ways to the
+ * settings store (the studio's Lesson folder keeps the rest). `root` is the
+ * menu element; the page's own `lessonOn` checkbox, if inside it, stays bound
+ * by the store as before.
+ */
+export function fillLessonMenu(settings, root) {
+  if (!root || typeof document === 'undefined') return
+  const S = settings
+  const add = html => { root.insertAdjacentHTML('beforeend', html); return root.lastElementChild }
+  const sel = (key, label, options, title = '') => {
+    const f = add(`<div class="field" title="${title}"><label>${label}</label><select></select></div>`), s = f.querySelector('select')
+    for (const [v, l] of options) s.add(new Option(l, v))
+    s.value = S.get(key); s.onchange = () => S.set(key, s.value)
+    S.subscribe(key, v => { s.value = v })
+  }
+  const chk = (key, label, title = '') => {
+    const f = add(`<label class="chk" title="${title}"><input type="checkbox"> ${label}</label>`), c = f.querySelector('input')
+    c.checked = !!S.get(key); c.onchange = () => S.set(key, c.checked)
+    S.subscribe(key, v => { c.checked = !!v })
+  }
+  const range = (key, label, min, max, step, fmt) => {
+    const f = add(`<div class="field"><label>${label} <span class="val"></span></label><input type="range" min="${min}" max="${max}" step="${step}"></div>`)
+    const r = f.querySelector('input'), v = f.querySelector('.val'), show = () => { v.textContent = fmt(+r.value) }
+    r.value = S.get(key); show(); r.oninput = () => { S.set(key, +r.value); show() }
+    S.subscribe(key, x => { r.value = x; show() })
+  }
+  sel('lessonCam', 'View', [['top', 'From above (flat lane)'], ['first', 'First person (upright lane)'], ['page', "The page's camera"]], 'Top down over the keys, or as she sees them')
+  sel('lessonDir', 'Notes', LESSON_DIRS)
+  range('lessonAhead', 'Seconds shown', 1, 6, 0.1, v => `${v.toFixed(1)} s`)
+  add('<div class="sect">Study</div>')
+  chk('lessonAutoPause', 'Pause at each chord', 'Stop on every chord so its lit keys and finger numbers can be studied; Resume goes on to the next')
+  chk('lessonLabels', 'Finger numbers')
+  chk('lessonKeyGlow', 'Lit keys')
+  chk('lessonBare', 'Keyboard only (case hidden)')
+  add('<div class="hint" style="padding:4px 12px 8px;color:#888;font-size:11px">Colours, particles and the rest: the studio\'s Lesson folders (` key)</div>')
 }

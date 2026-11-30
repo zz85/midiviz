@@ -5,6 +5,7 @@ import { test, expect, mock } from 'bun:test'
 const shim = await import('./three-shim.mjs')
 mock.module('three', () => shim)
 const { layoutLane, lessonSection, lessonFxSection, tiltOf, LESSON_DIRS, LANE_LEN, LOOKAHEAD } = await import('../lesson.js')
+const { groupLessonChords, adjacentLessonChord } = await import('../lesson-study.js')
 
 const speed = LANE_LEN / LOOKAHEAD
 const run = (notes, t, dir) => {
@@ -99,4 +100,19 @@ test('seconds shown: a shorter lookahead moves the notes faster', () => {
   const at = la => { const b = []; layoutLane([note(2, 0.5)], 1, 'fall', { put: (i, d0) => b.push(d0), lookahead: la }); return b[0] }
   expect(at(2.6)).toBeCloseTo(LANE_LEN / 2.6, 6)
   expect(at(1.3)).toBeCloseTo(LANE_LEN / 1.3, 6)
+})
+
+test('study controls group near-simultaneous notes as one chord and step between chord starts', () => {
+  const groups = groupLessonChords([note(1), note(1.02, 0.5, 64), note(1.08), note(2)])
+  expect(groups.map(g => [g.time, g.indices])).toEqual([[1, [0, 1]], [1.08, [2]], [2, [3]]])
+  expect(adjacentLessonChord(groups, 1, 1)).toBe(1)
+  expect(adjacentLessonChord(groups, 1.08, -1)).toBe(0)
+  expect(adjacentLessonChord(groups, 0, -1)).toBe(0)
+  expect(adjacentLessonChord(groups, 9, 1)).toBe(2)
+})
+
+test('the Lesson section keeps optional chord auto-pause off by default and in the link', () => {
+  const item = lessonSection().items.find(x => x.key === 'lessonAutoPause')
+  expect(item.default).toBe(false)
+  expect(item.url).toBe('lautopause')
 })
