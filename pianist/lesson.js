@@ -45,6 +45,12 @@ export const LESSON_VIEWS = {
   top: { pos: [0, 190, 12], target: [0, 74, -50], fov: 42, tilt: 0 },
 }
 export const LESSON_VIEW = LESSON_VIEWS.top
+// with the lane off there is nothing behind the keys to show: the same two views aim at the
+// keys themselves, so the keyboard fills the picture's middle (above her head, as before)
+export const LESSON_KEY_VIEWS = {
+  first: { pos: [0, 150, 12], target: [0, 73, -7], fov: 40, tilt: 62 },
+  top: { pos: [0, 178, -2], target: [0, 73, -9], fov: 34, tilt: 0 },
+}
 // the main view's cameras: the page's own (the director, a fixed view, orbit), or one of the above
 export const LESSON_CAMS = [['page', "The page's camera"], ['first', 'First person (upright lane)'], ['top', 'From above (flat lane)']]
 // the lane's tilt with the page's camera: #030's concert views (view1..3) stand it up at 55°
@@ -271,6 +277,9 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   const handColor = { R: new THREE.Color(colors.R), L: new THREE.Color(colors.L) }
   const opts = {
     dir: 'fall', labels: true, lookahead: LOOKAHEAD, width: 1, sparks: 1, halos: true, keyGlow: true,
+    // the lit keys: the lane can be off (lit keys alone), each key's brightness, a dim preview
+    // of the keys coming next, and the finger's number on each lit key
+    lane: true, keyWhite: 0.9, keyBlack: 1.4, keyAhead: 0, keyAheadLevel: 0.35, keyFingers: 'auto', keyFingerSize: 1, keyHold: 0,
     // the curl-noise plume: particles rising from each key as it is pressed, and while it is held
     curl: true, curlBurst: 24, curlStream: 12, curlLife: 2.2, curlRise: 38, curlStrength: 26, curlScale: 0.035, curlEvolve: 0.25, curlSize: 1, curlBright: 1,
   }
@@ -394,6 +403,31 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   // sparks from where notes land: each burst is a function of the time since
   // it started (hashed by the note), so any frame can be drawn alone
   const SPARK_N = 8, SPARK_LIFE = 0.9, MAX_SPARKS = 4000
+  // the finger's number on each lit key (with the lane off, the only place it shows): a white
+  // digit with a dark rim on a disc in its hand's colour, one sprite per lit key from a pool
+  const fingerTex = GLYPHS.map(ch => {
+    const c = document.createElement('canvas'); c.width = c.height = 64
+    const g = c.getContext('2d')
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill()
+    g.globalCompositeOperation = 'destination-out'; g.font = '800 40px -apple-system, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText(ch, 32, 35)
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4
+    return t
+  })
+  const fingerTexIn = GLYPHS.map(ch => {
+    const c = document.createElement('canvas'); c.width = c.height = 64
+    const g = c.getContext('2d')
+    g.fillStyle = '#fff'; g.font = '800 40px -apple-system, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 32, 35)
+    return new THREE.CanvasTexture(c)
+  })
+  const FINGER_POOL = 24, fingerSprites = []
+  for (let i = 0; i < FINGER_POOL; i++) {
+    const disc = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false, toneMapped: false }))
+    const digit = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false, color: 0xffffff, toneMapped: false }))
+    disc.renderOrder = 8; digit.renderOrder = 9; disc.visible = digit.visible = false
+    group.add(disc, digit); fingerSprites.push([disc, digit])
+  }
+  const fingersShown = () => opts.keyFingers === 'on' || (opts.keyFingers === 'auto' && !opts.lane)
   const sPos = new Float32Array(MAX_SPARKS * 3), sCol = new Float32Array(MAX_SPARKS * 3), sLife = new Float32Array(MAX_SPARKS)
   const sGeo = new THREE.BufferGeometry()
   sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage))
@@ -441,6 +475,10 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
       if (o.bgAlpha != null) bed.material.opacity = +o.bgAlpha
       if (o.lines != null) lines.visible = !!o.lines
       if (o.hitLine != null) hitBar.visible = !!o.hitLine
+      // the lane off: no notes, bed, lines or hit line; the lit keys, halos and particles stay
+      notesMesh.visible = pivot.visible = !!opts.lane
+      if (!opts.lane) hitBar.visible = false
+      else if (o.lane != null && o.hitLine == null) hitBar.visible = true
       plume.material.uniforms.uStrength.value = opts.curlStrength
       plume.material.uniforms.uScaleN.value = opts.curlScale
       plume.material.uniforms.uRise.value = opts.curlRise
@@ -460,7 +498,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
      * across the picture, moved back along its line, or for 'first' with its lens widened
      * until both ends fit and tilted so the keys' front edge sits near the bottom. */
     placeCamera(camera, name = 'first') {
-      const LV = LESSON_VIEWS[name] || LESSON_VIEWS.first
+      const LV = (!opts.lane && LESSON_KEY_VIEWS[name]) || LESSON_VIEWS[name] || LESSON_VIEWS.first
       _tgt.fromArray(LV.target); _cam.fromArray(LV.pos)
       camera.fov = LV.fov; camera.updateProjectionMatrix()
       if (LV.fit === 'fov') {
@@ -528,7 +566,36 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
       {
         let lo = 0, hi = notes.length
         while (lo < hi) { const m = (lo + hi) >> 1; notes[m].time < t - 8 ? lo = m + 1 : hi = m }
-        for (let i = lo; i < notes.length && notes[i].time <= t; i++) if (notes[i].time + Math.max(notes[i].duration, 0.06) > t) on.set(notes[i].midi, colorOf(i))
+        for (let i = lo; i < notes.length && notes[i].time <= t; i++) if (notes[i].time + Math.max(notes[i].duration, 0.06, opts.keyHold) > t) on.set(notes[i].midi, colorOf(i))
+        // what the keys show: each held key at full strength with its finger, and with a preview
+        // the keys of the next keyAhead seconds, dimmer the further off (the nearest note of a key)
+        const glow = new Map()
+        for (let i = lo; i < notes.length && notes[i].time <= t; i++) {
+          const nt = notes[i]
+          if (on.has(nt.midi) && nt.time + Math.max(nt.duration, 0.06, opts.keyHold) > t) glow.set(nt.midi, { c: on.get(nt.midi), k: 1, i })
+        }
+        if (opts.keyAhead > 0) for (let i = lo; i < notes.length && notes[i].time <= t + opts.keyAhead; i++) {
+          const nt = notes[i]
+          if (nt.time <= t || glow.has(nt.midi)) continue
+          glow.set(nt.midi, { c: colorOf(i), k: opts.keyAheadLevel * (1 - 0.6 * (nt.time - t) / opts.keyAhead), i, ahead: true })
+        }
+        api.glow = glow
+        let fs = 0
+        if (fingersShown()) for (const [m, g] of glow) {
+          if (fs >= FINGER_POOL) break
+          const f = hands?.[g.i]?.[1], glyph = f ? 1 + f : (handOf(g.i) === 'L' ? 0 : 1)
+          const [disc, digit] = fingerSprites[fs++], black = BLACK.has(m % 12)
+          // on the near part of the key, where the finger lands (white keys in front of the blacks)
+          const z = black ? DIM.KEY_BACK + DIM.BLACK_L * 0.55 : DIM.KEY_BACK + DIM.WHITE_L - 3.2
+          const y = DIM.KEY_TOP + (black ? DIM.BLACK_RISE : 0) + 1.4, s = 2.5 * opts.keyFingerSize
+          for (const sp of [disc, digit]) { sp.position.set(piano.keyX(m), y, z); sp.scale.setScalar(s); sp.visible = true; sp.material.opacity = g.ahead ? Math.min(1, 0.35 + g.k) : 1 }
+          const fresh = !disc.material.map
+          disc.material.map = fingerTex[glyph]; disc.material.color.copy(g.c); digit.material.map = fingerTexIn[glyph]
+          if (fresh) disc.material.needsUpdate = digit.material.needsUpdate = true
+        }
+        for (let j = fs; j < FINGER_POOL; j++) fingerSprites[j][0].visible = fingerSprites[j][1].visible = false
+        api.fingers = fs
+        api.laneShown = !!opts.lane
       }
       noteGeo.instanceCount = n
       aRect.needsUpdate = aCol.needsUpdate = aInfo.needsUpdate = true
@@ -554,10 +621,10 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
       for (const m of depthMats) m.depthTest = depth
       group.visible = true
       glowSaved.length = 0
-      for (const [m, c] of opts.keyGlow ? api.on || [] : []) {
+      for (const [m, g] of opts.keyGlow ? api.glow || [] : []) {
         const k = piano.keys.get(m); if (!k?.top?.emissive) continue
         glowSaved.push([k.top, k.top.emissive.getHex(), k.top.emissiveIntensity])
-        k.top.emissive.copy(_c.copy(c)); k.top.emissiveIntensity = k.black ? 1.4 : 0.9
+        k.top.emissive.copy(_c.copy(g.c)); k.top.emissiveIntensity = (k.black ? opts.keyBlack : opts.keyWhite) * g.k
       }
     },
     end() {
@@ -613,6 +680,31 @@ export function lessonSection({ available = true } = {}) {
   }
 }
 
+/**
+ * The lit keys, in the studio (advanced): the lane off for lit keys alone, how bright the keys
+ * are, a dim preview of the keys coming next, a least time a key stays lit, and the finger's
+ * number on each lit key.
+ */
+export function lessonKeysSection({ available = true } = {}) {
+  const lit = s => s.lessonKeyGlow
+  return {
+    id: 'lessonKeys', label: 'Lesson keys', when: () => available, items: [
+      { key: 'lessonLane', el: null, type: 'bool', default: true, url: 'llane', label: 'Falling notes',
+        title: 'Off: no lane, no notes, no hit line; the keys light up as they are played (with their finger numbers on them), the halos and particles as set' },
+      { key: 'lessonKeyFingers', el: null, type: 'select', default: 'auto', url: 'lkfing', label: 'Fingers on the keys', when: lit,
+        options: [['auto', 'With the lane off'], ['on', 'Always'], ['off', 'Never']], title: "The finger (1 to 5) in a disc of its hand's colour on each lit key" },
+      { key: 'lessonKeyFingerSize', el: null, type: 'range', min: 0.5, max: 2.5, step: 0.05, default: 1, url: 'lkfsize', label: 'Finger label size', when: s => lit(s) && s.lessonKeyFingers !== 'off', format: v => `${(+v).toFixed(2)}x` },
+      { key: 'lessonKeyWhite', el: null, type: 'range', min: 0, max: 3, step: 0.05, default: 0.9, url: 'lkwhite', label: 'White key glow', when: lit, format: v => `${(+v).toFixed(2)}` },
+      { key: 'lessonKeyBlack', el: null, type: 'range', min: 0, max: 4, step: 0.05, default: 1.4, url: 'lkblack', label: 'Black key glow', when: lit, format: v => `${(+v).toFixed(2)}` },
+      { key: 'lessonKeyAhead', el: null, type: 'range', min: 0, max: 3, step: 0.05, default: 0, url: 'lkahead', label: 'Show next keys', when: lit, format: v => +v ? `${(+v).toFixed(2)} s ahead` : 'off',
+        title: 'Light the keys of the notes coming in the next seconds, dimly (dimmer the further off), with their fingers: what to play next, without the falling notes' },
+      { key: 'lessonKeyAheadLevel', el: null, type: 'range', min: 0.05, max: 1, step: 0.01, default: 0.35, url: 'lkalevel', label: 'Next keys brightness', when: s => lit(s) && +s.lessonKeyAhead > 0, format: v => `${Math.round(v * 100)} %` },
+      { key: 'lessonKeyHold', el: null, type: 'range', min: 0, max: 1, step: 0.01, default: 0, url: 'lkhold', label: 'Keep lit at least', when: lit, format: v => +v ? `${Math.round(v * 1000)} ms` : 'as played',
+        title: 'A short note keeps its key lit this long, so a quick staccato note is seen' },
+    ],
+  }
+}
+
 /** The particles: #030's sparks, and a plume of curl noise rising from each key she presses. */
 export function lessonFxSection({ available = true } = {}) {
   const on = s => s.lessonCurl
@@ -652,14 +744,17 @@ export function lessonFxSection({ available = true } = {}) {
  */
 export function createLessonMode(settings, lesson, { camera, bokeh = null, available = true, transport = null } = {}) {
   if (!settings.item('lesson')) settings.add(lessonSection({ available }))
+  if (!settings.item('lessonLane')) settings.add(lessonKeysSection({ available }))
   if (!settings.item('lessonCurl')) settings.add(lessonFxSection({ available }))
   const S = settings
-  const keys = [...lessonSection().items, ...lessonFxSection().items].map(it => it.key)
+  const keys = [...lessonSection().items, ...lessonKeysSection().items, ...lessonFxSection().items].map(it => it.key)
   const apply = () => {
     lesson.setOptions({
       dir: S.get('lessonDir'), labels: S.get('lessonLabels'), lookahead: +S.get('lessonAhead'),
       bg: S.get('lessonBg'), bgColor: S.get('lessonBgColor'), bgAlpha: +S.get('lessonBgAlpha'), lines: S.get('lessonLines'), hitLine: S.get('lessonHit'),
       width: +S.get('lessonWidth'), glow: +S.get('lessonGlow'), noteOpacity: +S.get('lessonNoteAlpha'), keyGlow: S.get('lessonKeyGlow'), halos: S.get('lessonHalos'),
+      lane: S.get('lessonLane'), keyFingers: S.get('lessonKeyFingers'), keyFingerSize: +S.get('lessonKeyFingerSize'), keyWhite: +S.get('lessonKeyWhite'), keyBlack: +S.get('lessonKeyBlack'),
+      keyAhead: +S.get('lessonKeyAhead'), keyAheadLevel: +S.get('lessonKeyAheadLevel'), keyHold: +S.get('lessonKeyHold'),
       sparks: +S.get('lessonSparks'), curl: S.get('lessonCurl'), curlBurst: +S.get('lessonCurlBurst'), curlStream: +S.get('lessonCurlStream'),
       curlRise: +S.get('lessonCurlRise'), curlStrength: +S.get('lessonCurlStrength'), curlScale: +S.get('lessonCurlScale'), curlEvolve: +S.get('lessonCurlEvolve'),
       curlLife: +S.get('lessonCurlLife'), curlSize: +S.get('lessonCurlSize'), curlBright: +S.get('lessonCurlBright'),
@@ -740,6 +835,7 @@ export function fillLessonMenu(settings, root) {
   range('lessonAhead', 'Seconds shown', 1, 6, 0.1, v => `${v.toFixed(1)} s`)
   add('<div class="sect">Study</div>')
   chk('lessonAutoPause', 'Pause at each chord', 'Stop on every chord so its lit keys and finger numbers can be studied; Resume goes on to the next')
+  chk('lessonLane', 'Falling notes', 'Off: lit keys alone, each with its finger number on it')
   chk('lessonLabels', 'Finger numbers')
   chk('lessonKeyGlow', 'Lit keys')
   chk('lessonBare', 'Keyboard only (case hidden)')

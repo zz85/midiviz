@@ -4,7 +4,7 @@
 import { test, expect, mock } from 'bun:test'
 const shim = await import('./three-shim.mjs')
 mock.module('three', () => shim)
-const { layoutLane, lessonSection, lessonFxSection, tiltOf, LESSON_DIRS, LANE_LEN, LOOKAHEAD } = await import('../lesson.js')
+const { layoutLane, lessonSection, lessonFxSection, lessonKeysSection, tiltOf, LESSON_DIRS, LANE_LEN, LOOKAHEAD } = await import('../lesson.js')
 const { groupLessonChords, adjacentLessonChord } = await import('../lesson-study.js')
 
 const speed = LANE_LEN / LOOKAHEAD
@@ -88,7 +88,7 @@ test('the Lesson section: off by default, each item kept in the link, the tilt f
 })
 
 test('the particles section: curl plume on by default, its controls shown only with it, every key its own link key', () => {
-  const sec = lessonFxSection(), urls = [...lessonSection().items, ...sec.items].map(it => it.url)
+  const sec = lessonFxSection(), urls = [...lessonSection().items, ...lessonKeysSection().items, ...sec.items].map(it => it.url)
   expect(new Set(urls).size).toBe(urls.length)
   const by = Object.fromEntries(sec.items.map(it => [it.key, it]))
   expect(by.lessonCurl.default).toBe(true)
@@ -115,4 +115,14 @@ test('the Lesson section keeps optional chord auto-pause off by default and in t
   const item = lessonSection().items.find(x => x.key === 'lessonAutoPause')
   expect(item.default).toBe(false)
   expect(item.url).toBe('lautopause')
+})
+
+test('the Lesson keys section: the lane on by default, lit keys alone a link away, fingers on the keys with the lane off', () => {
+  const by = Object.fromEntries(lessonKeysSection().items.map(it => [it.key, it]))
+  expect(by.lessonLane.default).toBe(true); expect(by.lessonLane.url).toBe('llane')
+  expect(by.lessonKeyFingers.default).toBe('auto')
+  expect(by.lessonKeyAhead.default).toBe(0); expect(by.lessonKeyAhead.format(0)).toBe('off')
+  expect(by.lessonKeyAheadLevel.when({ lessonKeyGlow: true, lessonKeyAhead: 0 })).toBe(false)
+  expect(by.lessonKeyAheadLevel.when({ lessonKeyGlow: true, lessonKeyAhead: 0.5 })).toBe(true)
+  expect(by.lessonKeyWhite.when({ lessonKeyGlow: false })).toBe(false)
 })
