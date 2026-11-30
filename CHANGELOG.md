@@ -113,6 +113,7 @@ The lake (#054) lights her: an ambient, a stage key and a rim beside the sky's l
 - **From the camera**: flying or swirling in starts 72% of the way from the page to the camera, a little to one side and scaled down so perspective keeps it near its own size, so the notes come in over the viewer's shoulder and follow the camera as it moves
 - **Notes fly out to the camera** for Vanish and Only now: played pieces lift off the page toward the viewer, growing as they come, and are gone before the lens. A **Camera** slider in settings sets how far toward the camera these flights reach, and where camera fly-ins start: 45% of the way from the page by default (it was 72%, which started them too close to see)
 - Staff lines' and text's shadows no longer take the fly-in offsets (they have depth materials of their own)
+- Opens on the Tilted view, lights gliding over rests, notes swirling in (curl) with a 0.6 s lead and a 0.9 s hold, on see-through paper in ivory ink
 - In `notation3d/reveal.js` (vector-recorder.js now tags each glyph mesh with its SMuFL name); #025 is unchanged. Options are kept in the link (`reveal`, `effect`, `arrive`, `surface`, `ink`, `inkc`, `tween`, `origin`, `leave`, `cam`, `flyUnits`, `keepStaves`, `lead`, `hold`, `edge`, `flight`, `from`, `particles`)
 
 Schumann's Carnaval, Op. 9 in the song list: the complete work and No. 12, "Chopin", from MAESTRO v3.0.0 (CC BY-NC-SA 4.0), with liner notes

@@ -239,9 +239,9 @@
       <option value="dissolve">Dissolve only</option>
     </select>
     <select id="revealArriveSelect" class="mini-select" aria-label="How notes arrive" title="How unplayed notes come in (Appear / Only now)">
-      <option value="appear" selected>Notes materialise</option>
+      <option value="appear">Notes materialise</option>
       <option value="fly">Notes fly in</option>
-      <option value="curl">Notes swirl in (curl)</option>
+      <option value="curl" selected>Notes swirl in (curl)</option>
     </select>
     <select id="revealOriginSelect" class="mini-select" aria-label="Where notes fly in from" title="Where notes fly or swirl in from">
       <option value="right" selected>From the right</option>
@@ -254,13 +254,13 @@
       <option value="camera">Notes fly out to the camera</option>
     </select>
     <select id="revealPaperSelect" class="mini-select" aria-label="Paper" title="The paper under the score: see-through or hidden shows notes flying below it">
-      <option value="solid" selected>Paper</option>
-      <option value="see">See-through paper</option>
+      <option value="solid">Paper</option>
+      <option value="see" selected>See-through paper</option>
       <option value="hidden">No paper</option>
     </select>
     <select id="revealInkSelect" class="mini-select" aria-label="Ink colour" title="Colour of noteheads, stems, beams, barlines, staff lines and text (Theme turns ivory with no paper)">
-      <option value="theme" selected>Ink: theme</option>
-      <option value="ivory">Ink: ivory</option>
+      <option value="theme">Ink: theme</option>
+      <option value="ivory" selected>Ink: ivory</option>
       <option value="white">Ink: white</option>
       <option value="gold">Ink: gold</option>
       <option value="silver">Ink: silver</option>
@@ -271,9 +271,9 @@
     <input type="color" id="revealInkColor" value="#f2e6cc" aria-label="Custom ink colour" style="width:28px;height:24px;border:1px solid var(--border);background:var(--lcd-bg);display:none">
 
     <select id="viewSelect" class="mini-select" aria-label="Camera view">
-      <option value="cinema" selected>Grazing</option>
+      <option value="cinema">Grazing</option>
       <option value="bounce">Note Bounce</option>
-      <option value="tilt">Tilted</option>
+      <option value="tilt" selected>Tilted</option>
       <option value="flat">Flat</option>
       <option value="table">Tabletop</option>
       <option value="low">Low angle</option>
@@ -299,12 +299,12 @@
 
   <div class="controls-row2" id="controlsRow2">
     <label title="Seconds before its time that ink appears (Appear / Only now)">Lead:
-      <input type="range" id="revealLeadRange" min="0" max="6" step="0.1" value="0" style="width:70px;accent-color:var(--accent)" aria-label="Reveal lead seconds">
-      <span id="revealLeadValue" style="min-width:30px">0s</span>
+      <input type="range" id="revealLeadRange" min="0" max="6" step="0.1" value="0.6" style="width:70px;accent-color:var(--accent)" aria-label="Reveal lead seconds">
+      <span id="revealLeadValue" style="min-width:30px">0.6s</span>
     </label>
     <label title="Seconds after its time that ink stays (Vanish / Only now)">Hold:
-      <input type="range" id="revealHoldRange" min="0" max="8" step="0.1" value="0.6" style="width:70px;accent-color:var(--accent)" aria-label="Reveal hold seconds">
-      <span id="revealHoldValue" style="min-width:30px">0.6s</span>
+      <input type="range" id="revealHoldRange" min="0" max="8" step="0.1" value="0.9" style="width:70px;accent-color:var(--accent)" aria-label="Reveal hold seconds">
+      <span id="revealHoldValue" style="min-width:30px">0.9s</span>
     </label>
     <label title="Seconds of ragged edge between shown and hidden ink">Edge:
       <input type="range" id="revealBandRange" min="0.02" max="2" step="0.02" value="0.36" style="width:70px;accent-color:var(--accent)" aria-label="Reveal edge seconds">
@@ -383,7 +383,7 @@
     <label>Rests:
       <select id="restModeSelect" class="mini-select" data-opt="restMode" title="What a light does across long rests">
         <option value="leap">Wait, then leap</option>
-        <option value="glide">Glide over</option>
+        <option value="glide" selected>Glide over</option>
       </select>
     </label>
     <label>Lit notes:
@@ -605,6 +605,9 @@
     window.__stage = stage
     const reveal = new ScoreReveal(stage)
     window.__reveal = reveal
+    stage.setView('tilt')
+    stage.setOption('restMode', 'glide')
+    for (const [k, v] of Object.entries({ lead: 0.6, hold: 0.9, arrive: 'curl', paper: 'see', ink: 'ivory' })) reveal.setOption(k, v)
     let notation = null
 
     async function initNotation() {
