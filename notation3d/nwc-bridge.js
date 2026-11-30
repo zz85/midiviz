@@ -8,6 +8,10 @@
  * zz85.github.io/nwc-viewer are siblings).
  */
 
+import { exportMuseScoreMusicXML, isMuseScoreFile } from './webmscore-loader.js'
+
+export { isMuseScoreFile }
+
 export const NWC_BASE = new URL(
 	new URLSearchParams(location.search).get('nwc') || '../nwc-viewer/',
 	location.href
@@ -113,6 +117,11 @@ export function engrave(eng, data, { layout = 'scroll', pageWidth = 1000 } = {})
 
 /** Decode a non-MIDI notation file into nwc-viewer data. */
 export async function decodeNotationFile(eng, buffer, filename) {
+	if (isMuseScoreFile(filename)) {
+		const scriptUrl = new URL('vendor/webmscore/webmscore.js', NWC_BASE).href
+		buffer = await exportMuseScoreMusicXML(buffer, filename, { scriptUrl })
+		filename = filename.replace(/\.(?:mscz|mscx)(?=(?:[?#]|$))/i, '.musicxml')
+	}
 	if (eng.musicxml.isMusicXMLFile(buffer, filename)) return eng.musicxml.parseMusicXML(buffer, filename)
 	return eng.nwc.decodeNwcArrayBuffer(buffer)
 }
