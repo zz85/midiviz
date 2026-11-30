@@ -122,6 +122,7 @@ class PlaybackControls {
     { value: 'midis/liz_rhap10.mid', label: 'Liszt - Hungarian Rhapsody No.10' },
     { value: 'midis/liz_rhap12.mid', label: 'Liszt - Hungarian Rhapsody No.12' },
     { value: 'midis/liz_rhap15.mid', label: 'Liszt - Hungarian Rhapsody No.15 (Rakoczy March)' },
+    { value: 'midis/mendelssohn_op30_6_venetian_boat_song.mid', label: 'Mendelssohn - Venetian Boat Song Op.30 No.6' },
     { value: 'midis/mz_331_1.mid', label: 'Mozart - Piano Sonata K.331' },
     { value: 'midis/mz_545_1.mid', label: 'Mozart - Piano Sonata K.545' },
     { value: 'midis/mz_331_3.mid', label: 'Mozart - Rondo alla Turca (K.331, 3rd mvt)' },
