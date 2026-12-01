@@ -90,3 +90,20 @@ test('WebMscore runtime load times out, resets, then retries successfully', asyn
     globalThis.document = oldDocument
   }
 })
+
+test('WebMscore exports MIDI and MusicXML from one load, and destroys the score', async () => {
+  const { exportMuseScoreMidiAndXml } = await import('../notation3d/webmscore-loader.js')
+  const seen = { loads: 0 }
+  const score = {
+    saveMidi: async () => new Uint8Array([0x4d, 0x54, 0x68, 0x64]),
+    saveXml: async () => '<score-partwise/>',
+    destroy: () => { seen.destroyed = true },
+  }
+  const api = { load: async () => { seen.loads++; return score } }
+  const { midi, xml } = await exportMuseScoreMidiAndXml(new Uint8Array([1]), 'p.mscz', { api })
+  assert.deepEqual([...new Uint8Array(midi)], [0x4d, 0x54, 0x68, 0x64])
+  assert.equal(new TextDecoder().decode(xml), '<score-partwise/>')
+  assert.equal(seen.loads, 1)
+  assert.equal(seen.destroyed, true)
+  await assert.rejects(exportMuseScoreMidiAndXml(new Uint8Array([1]), 'p.mscz', { api: { load: async () => ({ saveMidi: async () => new Uint8Array(), saveXml: async () => 'x', destroy() {} }) } }), /no MIDI/)
+})

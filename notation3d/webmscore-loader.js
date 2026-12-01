@@ -97,3 +97,34 @@ export async function exportMuseScoreMusicXML(buffer, filename, { scriptUrl, tim
 		try { score?.destroy() } catch (_) { /* best-effort WASM cleanup */ }
 	}
 }
+
+/**
+ * Decode a MuseScore file once and return both what it plays and what it prints:
+ * `{ midi, xml }`, each an ArrayBuffer (Standard MIDI File bytes, UTF-8 MusicXML).
+ * MuseScore writes the two piano staves as two tracks, the upper staff first.
+ */
+export async function exportMuseScoreMidiAndXml(buffer, filename, { scriptUrl, timeoutMs, api, maxBytes = MAX_MUSESCORE_BYTES } = {}) {
+	const format = museScoreFormat(filename)
+	const bytes = asBytes(buffer)
+	if (!bytes.byteLength) throw new Error(`MuseScore file is empty: ${filename}`)
+	if (bytes.byteLength > maxBytes) {
+		throw new Error(`MuseScore file is too large (${Math.ceil(bytes.byteLength / 1024 / 1024)} MB; limit ${Math.ceil(maxBytes / 1024 / 1024)} MB)`)
+	}
+	const WebMscore = api || await ensureWebMscore(scriptUrl, { timeoutMs })
+	let score = null
+	try {
+		try {
+			score = await WebMscore.load(format, bytes)
+		} catch (error) {
+			throw new Error(`WebMscore could not open ${filename}: ${error?.message || error}`)
+		}
+		const m = await score.saveMidi()
+		const midi = m instanceof ArrayBuffer ? m : ArrayBuffer.isView(m) ? m.buffer.slice(m.byteOffset, m.byteOffset + m.byteLength) : null
+		if (!midi?.byteLength) throw new Error(`WebMscore produced no MIDI for ${filename}`)
+		const xml = asXmlText(await score.saveXml())
+		if (!xml.trim()) throw new Error(`WebMscore produced empty MusicXML for ${filename}`)
+		return { midi, xml: new TextEncoder().encode(xml).buffer }
+	} finally {
+		try { score?.destroy() } catch (_) { /* best-effort WASM cleanup */ }
+	}
+}

@@ -227,7 +227,7 @@
     <div id="songList"></div>
     <div class="item" id="openFile">Open a MIDI file…</div>
     <div class="item saveOffline" title="Download every song and the current sound, so they play without a connection (outfits you have shown are kept as they load)">Save for offline<span class="offlineV"></span></div>
-    <input id="file" type="file" accept=".mid,.midi,audio/midi" hidden>
+    <input id="file" type="file" accept=".mid,.midi,audio/midi,.mscz,.mscx" hidden>
   </div>
   <div id="presets" class="ui" aria-label="Outfit presets (keys 1–9, 0)"></div>
   <div id="presetPeek"><img alt=""><span></span></div>
@@ -367,6 +367,10 @@
     <label class="chk" title="The small capitals over each line (a place and year, a bar, a term)"><input type="checkbox" id="itHeads" checked>Headings over the lines</label>
     <div class="sect">Stage</div>
     <div class="field"><label>Stage</label><select id="stageSet"></select></div>
+    <label class="chk" title="The song's score stands behind her, wherever the camera is, and rolls as she plays: notes swirl in on the right, sound at her and leave on the left (notation3d/score-backdrop.js, #055's reveal). On the lake for now"><input type="checkbox" id="scoreBg" checked>Score behind her (the lake)</label>
+    <div class="field" title="What of the score shows: only the bars around what she plays, everything up to now, everything still to come, or the whole line"><label>Score shows</label><select id="scoreMode"><option value="window" selected>What she plays now</option><option value="reveal">What she has played</option><option value="vanish">What is still to come</option><option value="off">The whole line</option></select></div>
+    <div class="field" title="How the notes come in and go"><label>Score notes</label><select id="scoreArrive"><option value="curl" selected>Swirl in and out</option><option value="fly">Fly in from the right, out left</option><option value="camera">Fly in from the camera</option><option value="appear">Materialise, blow away</option></select></div>
+    <div class="field" title="The size of one staff space, in cm: 5 makes the grand staff about 1.2 m tall"><label>Score size <span class="val" id="scoreSizeV"></span></label><input type="range" id="scoreSize" min="2" max="14" step="0.5" value="5"></div>
     <div class="field"><label>Main light</label><input type="range" id="light" min="0" max="2" step="0.01" value="1"></div>
     <div class="field"><label>Exposure</label><input type="range" id="exposure" min="0.3" max="2.5" step="0.01" value="1"></div>
     <div class="sect">Post-processing</div>
@@ -551,6 +555,7 @@
     import { mountStudio, PIANIST_TAIL } from './ui/studio.js'
     import { createInsceneStages } from './stages/inscene.js'
     import { fillStageMenu } from './stages/menu.js'
+    import { createScoreBackdrop, isMuseScoreFile } from './notation3d/score-backdrop.js'
     import { createLinerLibrary, clockOfMidi, buildTimeline, toVTT, toChapters, titleScreen, withTitle, titleSecs } from './liner/liner.js'
     import { createLinerOverlay, drawLinerCaption, drawIntertitle, loadIntertitleFonts, INTERTITLE_STYLES, INTERTITLE_THEMES, INTERTITLE_POSITIONS } from './liner/overlay.js'
 
@@ -1094,6 +1099,23 @@
       foreground: () => [ch.group, hair?.object, hair?.cap, dress?.object, shoes?.object],
       hair: () => hair, progress: () => scheduler?.duration ? songNow() / scheduler.duration : 0, playing: () => !!scheduler?.playing,
       dim: ['dof', 'bloom', 'filmGrain', 'dust'], lake: { piano: { legs: piano.legs, lyre: piano.lyre } } })
+    // the song's score behind her (on the lake): notation3d/score-backdrop.js
+    const backdrop = createScoreBackdrop({ scene, renderer, camera })
+    window.__pianist.backdrop = backdrop
+    {
+      const arrive = { curl: ['curl', 'curl', 'right'], fly: ['fly', 'fly', 'right'], camera: ['fly', 'camera', 'camera'], appear: ['appear', 'blow', 'right'] }
+      const apply = () => {
+        backdrop.setOption('on', $('scoreBg').checked)
+        backdrop.setOption('mode', $('scoreMode').value)
+        const [a, l, o] = arrive[$('scoreArrive').value] || arrive.curl
+        backdrop.setOption('arrive', a); backdrop.setOption('leave', l); backdrop.reveal.setOption('origin', o)
+        backdrop.setOption('size', +$('scoreSize').value); $('scoreSizeV').textContent = $('scoreSize').value + ' cm'
+        for (const id of ['scoreMode', 'scoreArrive', 'scoreSize']) $(id).closest('.field').style.display = $('scoreBg').checked ? '' : 'none'
+      }
+      for (const id of ['scoreBg', 'scoreMode', 'scoreArrive']) $(id).addEventListener('change', apply)
+      $('scoreSize').addEventListener('input', apply)
+      apply()
+    }
     async function setStageSet(name) { await stageSets.choose(name, setStage); applyFx() }
     $('stageSet').onchange = () => setStageSet($('stageSet').value)
     const drawPost = () => stageSets.draw() || composer.render()
@@ -1895,12 +1917,15 @@
         const sch = await ensureScheduler()
         if (sch.playing) sch.stop()
         songTarget.allSoundOff()
+        let scoreXml = null   // a MuseScore file: its MIDI plays, its MusicXML is the score behind her
+        if (isMuseScoreFile(name)) { setStatus('Opening ' + name + ' with MuseScore…'); ({ midi: buffer, xml: scoreXml } = await backdrop.fromMuseScore(buffer, name)) }
         const midi = new Midi(buffer), s = midiToSchedule(midi)
         s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= LOW && n.midi <= HIGH)
         if (!s.notes.length) throw new Error('no notes in file')
         s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
         s.title = s.title || String(name || '').replace(/\.midi?$/i, '')
         s.beats = beatsFromMidi(midi); pedalSong(s)
+        backdrop.load(scoreXml || buffer, scoreXml ? String(name).replace(/\.msc[zx]$/i, '.musicxml') : name)
         song = s; fingered = false; played = null; earNotes = null; fingerSched = null; ++fingerBake; if (fromFingers()) ensureEar(); showPerformed()
         attachLiner(midi, songFile || name, s.duration)
         rig.clear()
@@ -2014,7 +2039,7 @@
         K('shotnames', 'shotLbl'), K('follow', 'camFollow'), K('dfar', 'dirFar'), K('dmed', 'dirMed'), K('dclose', 'dirClose'),
       ] },
       { id: 'visuals', label: 'Visuals', items: [
-        K('light'), K('exposure'), K('dof'), K('dofamt', 'dofAmt'), K('bloom'), K('bloomamt', 'bloomAmt'), K('grain', 'filmGrain'), K('grainamt', 'grainAmt'), K('vig'), K('dust'), K('dustamt', 'dustAmt'),
+        K('light'), K('exposure'), K('dof'), K('dofamt', 'dofAmt'), K('bloom'), K('bloomamt', 'bloomAmt'), K('grain', 'filmGrain'), K('grainamt', 'grainAmt'), K('vig'), K('dust'), K('dustamt', 'dustAmt'), K('score', 'scoreBg'), K('scoreshow', 'scoreMode'), K('scorenotes', 'scoreArrive'), K('scoresize', 'scoreSize'),
         K('notes', 'linerMode'), K('itstyle', 'itStyle'), K('itstylea', 'itStyleA'), K('itcol', 'itTheme'), K('itpos', 'itPos'), K('itheads', 'itHeads'),
       ] },
       { id: 'hall', label: 'Hall', items: [K('sf'), K('avsync'), K('vol'), K('room'), K('seat'), K('rv', 'rvAmt'), K('decay', 'rvDecay'), K('tone', 'rvTone'), K('boost'), K('amb'), K('applause')] },
@@ -2214,6 +2239,7 @@
       } else controls.update()
       // (where she is in the frame: for intertitles placed automatically)
       { const a = _ndc.copy(head).project(camera), ax = a.x, ay = a.y, b = _ndc.copy(handsC).project(camera); subjectNdc.x = (ax + b.x) / 2; subjectNdc.y = Math.max(ay, b.y) }
+      backdrop.update(t, head, stageSets.activeId() === 'lake')
       // focus: the face in close shots, the hands looking down at the keys
       {
         const f = focusPull.update({ camera, dt, subject: focusOn === handsC ? 'hands' : focusOn === head ? 'head' : 'target', hands: rig.hands, handsMid: handsC,

@@ -2,6 +2,14 @@
 
 What each experiment does and how, newest first. The short list is in the [README](README.md).
 
+## 1 Dec 2026
+
+[#032 Pianist](032_pianist.html?stage=lake): the song's score behind her on the lake, and MuseScore files
+- **Score behind her (the lake)**, on by default there: the song is engraved as one line (nwc-viewer, as in #025) and plays through #055's reveal (notation3d/reveal.js): notes swirl in on the right, light in their staff's colour as she plays them and swirl out on the left. Each frame the sheet stands on the line from the camera through her, 3.2 m beyond her, leant 70% of the way toward the camera and kept above the water, the playhead on that line, so from any side and in any shot the music plays behind her. Checked headless from six bearings round her: the playhead lands within 0.03 of the frame's width of her head every time, and behind her
+- Settings: what of the score shows (what she plays now, what she has played, what is still to come, the whole line), how the notes come and go (swirl, fly from the right and out left, fly in from the camera, materialise and blow away) and its size, 5 cm a staff space by default (`?score=0`, `scoreshow`, `scorenotes`, `scoresize`). It is drawn inside the lake's world, lit by its light and in the water's reflection; it casts no shadows, and the path tracers (#045) don't take it yet
+- Open… and drop take `.mscz` and `.mscx`: webmscore opens the file once (`exportMuseScoreMidiAndXml` in notation3d/webmscore-loader.js, a test in test/webmscore-loader.test.js); its MIDI plays, two piano staves as two tracks for the hands, and its MusicXML is the score behind her
+- In notation3d/score-backdrop.js. reveal.js now takes the camera into the score's own space and sizes its particles by the group's scale, so it runs in a bigger scene; #055 is unchanged
+
 ## 30 Nov 2026
 
 [#057 Modal Steinway](057_modal_steinway.html): the twang round, imported from the source tree ([notes](modal-piano/README.md))

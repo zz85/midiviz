@@ -263,7 +263,7 @@ const PARTICLE_VS = /* glsl */`
 	attribute float aT;      // music time the playhead reaches this point
 	attribute float aSeed;   // 0..1
 	attribute float aColor;  // -1 ink, else palette index
-	uniform float uRvLife, uRvTravel, uRvSwirl, uRvRise, uRvSize, uRvScale;
+	uniform float uRvLife, uRvTravel, uRvSwirl, uRvRise, uRvSize, uRvScale, uRvUnit;
 	uniform vec3 uRvWind;
 	uniform vec3 uRvInk;
 	uniform vec3 uRvPalette[8];
@@ -302,7 +302,7 @@ const PARTICLE_VS = /* glsl */`
 		vec4 mv = modelViewMatrix * vec4(p, 1.0);
 		gl_Position = projectionMatrix * mv;
 		float grow = 0.6 + 0.8 * smoothstep(0.0, 0.35, u);
-		gl_PointSize = uRvSize * grow * (0.6 + 0.8 * fract(aSeed * 7.13)) * uRvScale / max(0.1, -mv.z);
+		gl_PointSize = uRvSize * uRvUnit * grow * (0.6 + 0.8 * fract(aSeed * 7.13)) * uRvScale / max(0.1, -mv.z);
 		vAlpha = smoothstep(0.0, 0.04, u) * pow(1.0 - u, 1.4);
 	}
 `
@@ -562,7 +562,7 @@ export class ScoreReveal {
 		this.pUniforms = {
 			...this.uniforms,
 			uRvLife: { value: 2.8 }, uRvTravel: { value: 9 }, uRvSwirl: { value: 0.6 }, uRvRise: { value: 0.7 },
-			uRvWind: { value: new THREE.Vector3(0.3, 0.5, 0.9) }, uRvSize: { value: 0.3 }, uRvScale: { value: 500 },
+			uRvWind: { value: new THREE.Vector3(0.3, 0.5, 0.9) }, uRvSize: { value: 0.3 }, uRvScale: { value: 500 }, uRvUnit: { value: 1 },
 			uRvInk: { value: new THREE.Color(1, 0.9, 0.75) }, uRvPalette: { value: Array.from({ length: 8 }, () => new THREE.Color()) },
 			uRvSeedShape: { value: 1 }, uRvGain: { value: 1 },
 		}
@@ -688,7 +688,10 @@ export class ScoreReveal {
 
 	_frame(t) {
 		this.uniforms.uRvTime.value = t
+		// in the score's own space: its group may stand anywhere in a bigger scene (the pianist's backdrop)
+		const g = this.stage.score?.built.group
 		this.stage.camera.getWorldPosition(this.uniforms.uRvCam.value)
+		if (g) { g.updateWorldMatrix(true, false); g.worldToLocal(this.uniforms.uRvCam.value) }
 		const r = this.stage.renderer, cam = this.stage.camera
 		const h = r.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2())).y
 		this.pUniforms.uRvScale.value = h * 0.5 / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)
@@ -852,6 +855,10 @@ export class ScoreReveal {
 		this.points = new THREE.Points(geo, mat)
 		this.points.frustumCulled = false
 		this.points.renderOrder = 3
+		// one score unit in the drawing camera's units, from the group's scale where it is drawn
+		const unit = this.pUniforms.uRvUnit
+		const unitCol = new THREE.Vector3()
+		this.points.onBeforeRender = function () { unit.value = unitCol.setFromMatrixColumn(this.matrixWorld, 0).length() }
 		this.points.userData.sharedGeo = false
 		group.add(this.points)
 		this._applyOpts()
