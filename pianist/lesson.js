@@ -182,48 +182,118 @@ const SNOISE = /* glsl */`
     return vec3((py1.z - py0.z) - (pz1.y - pz0.y), (pz1.x - pz0.x) - (px1.z - px0.z), (px1.y - px0.y) - (py1.x - py0.x)) / (2.0 * e);
   }`
 
-const CURL_MAX = 8000, CURL_STEPS = 8
+// Two looks. Sparkle: glowing points, added to the picture. Smoke: soft puffs that grow, slow
+// down, spread out and fade toward a smoke tint as they rise, blended over the picture, each
+// particle drawn as a trail of puffs at its own earlier ages (the path is a function of age, so
+// the trail is the particle where it was uGap, 2 uGap... seconds ago), which joins the puffs into
+// the ribbons smoke makes.
+const CURL_MAX = 24000, CURL_STEPS = 8, TRAIL_MAX = 12
 function createCurlPlume() {
   const aBirth = new Float32Array(CURL_MAX * 4)    // x, y, z where it starts; the song time it is born
   const aSeed = new Float32Array(CURL_MAX * 4)     // r, g, b; a hash in 0..1
+  const aEcho = new Float32Array(CURL_MAX)         // 0: the particle; k: its trail, k gaps back
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CURL_MAX * 3), 3))
   const bA = new THREE.BufferAttribute(aBirth, 4).setUsage(THREE.DynamicDrawUsage)
   const sA = new THREE.BufferAttribute(aSeed, 4).setUsage(THREE.DynamicDrawUsage)
-  geo.setAttribute('aBirth', bA); geo.setAttribute('aSeed', sA)
+  const eA = new THREE.BufferAttribute(aEcho, 1).setUsage(THREE.DynamicDrawUsage)
+  geo.setAttribute('aBirth', bA); geo.setAttribute('aSeed', sA); geo.setAttribute('aEcho', eA)
   geo.setDrawRange(0, 0)
   const material = new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uScale: { value: 600 }, uRise: { value: 38 }, uStrength: { value: 26 }, uScaleN: { value: 0.035 }, uEvolve: { value: 0.25 }, uLife: { value: 2.2 }, uSize: { value: 1 }, uBright: { value: 1 } },
+    uniforms: {
+      uT: { value: 0 }, uScale: { value: 600 }, uRise: { value: 38 }, uStrength: { value: 26 }, uScaleN: { value: 0.035 }, uEvolve: { value: 0.25 }, uLife: { value: 2.2 }, uSize: { value: 1 }, uBright: { value: 1 },
+      uSmoke: { value: 1 }, uGap: { value: 0.02 }, uTrail: { value: 10 }, uGrow: { value: 4 }, uOpacity: { value: 0.22 }, uSpread: { value: 1.5 }, uDrag: { value: 0.6 },
+      uTint: { value: new THREE.Color('#c9c9d2') }, uTintMix: { value: 0.6 },
+      uFlame: { value: 0 }, uColumn: { value: 2.2 }, uTongue: { value: 0.2 }, uUp: { value: new THREE.Vector3(0, 1, 0) },
+    },
     vertexShader: /* glsl */`
-      attribute vec4 aBirth; attribute vec4 aSeed;
-      uniform float uT, uScale, uRise, uStrength, uScaleN, uEvolve, uLife, uSize;
-      varying vec3 vC; varying float vA;
+      attribute vec4 aBirth; attribute vec4 aSeed; attribute float aEcho;
+      uniform float uT, uScale, uRise, uStrength, uScaleN, uEvolve, uLife, uSize, uSmoke, uGap, uTrail, uGrow, uOpacity, uSpread, uDrag, uTintMix, uFlame, uColumn, uTongue;
+      uniform vec3 uTint, uUp;
+      varying vec3 vC; varying float vA; varying float vSeed; varying float vK; varying float vTongue;
       ${SNOISE}
       void main() {
-        float age = uT - aBirth.w, life = uLife * (0.6 + 0.8 * aSeed.w);
+        float age = uT - aBirth.w - aEcho * uGap, life = uLife * (0.6 + 0.8 * aSeed.w);
         if (age < 0.0 || age > life) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
-        // up: the plume's own rise, with a kick at birth that eases off (the key's strike);
-        // across: the curl of the noise field, which drifts with song time
+        // up: the plume's own rise, with a kick at birth that eases off (the key's strike), slowed
+        // by drag as smoke is; across: the curl of the noise field, which drifts with song time,
+        // stronger as the smoke ages (the plume widens as it rises)
         vec3 p = aBirth.xyz;
         float h = age / ${CURL_STEPS}.0, kick = 1.5 + 2.0 * fract(aSeed.w * 7.31);
+        float drag = uDrag * uSmoke + 1.6 * uFlame, spread = uSpread * uSmoke;
+        // flame: a share of the particles are tongues (soft streaks in the hand's colour), the rest sparks
+        float tongue = uFlame > 0.5 && fract(aSeed.w * 5.31) < uTongue ? 1.0 : 0.0;
+        float seedK = uSmoke > 0.5 ? 0.15 : (uFlame > 0.5 ? 0.9 : 13.0);
+        // flame rises up the lane (along it, flat or standing), the others straight up
+        vec3 up = uFlame > 0.5 ? uUp : vec3(0.0, 1.0, 0.0);
         for (int i = 0; i < ${CURL_STEPS}; i++) {
           float tau = (float(i) + 0.5) * h;
-          vec3 v = curlNoise(p * uScaleN + vec3(aSeed.w * 13.0, -(aBirth.w + tau) * uEvolve, 0.0)) * uStrength;
-          v *= smoothstep(0.0, 0.35, tau);                       // straight up out of the key, then swirling
-          v.y += uRise * (1.0 + kick * exp(-tau * 4.0));
+          // (sparkle: each particle its own region of the field, so they scatter; smoke: one field
+          // for all, so the particles of a key flow together as one column and curl as one)
+          vec3 v = curlNoise(p * uScaleN + vec3(aSeed.w * seedK, -(aBirth.w + tau) * uEvolve, 0.0)) * uStrength;
+          v *= smoothstep(0.0, 0.35, tau) * (1.0 + spread * tau);   // straight up out of the key, then swirling
+          v += up * uRise * (1.0 + kick * exp(-tau * 4.0)) * exp(-drag * tau);
           p += v * h;
         }
         float k = age / life;
-        vA = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.45, 1.0, k));
-        vC = mix(vec3(1.0), aSeed.rgb, smoothstep(0.0, 0.25, k));   // white-hot at the key, its hand's colour as it rises
+        // flame: the swirl is held to a column over the key, a little wider as it rises
+        if (uFlame > 0.5) {
+          vec3 off = p - aBirth.xyz;
+          float along = max(0.0, dot(off, up));
+          vec3 perp = off - dot(off, up) * up;
+          float w = uColumn * (0.55 + 0.018 * along);
+          p = aBirth.xyz + along * up + perp * w / sqrt(w * w + dot(perp, perp));
+        }
+        vK = k; vSeed = aSeed.w; vTongue = tongue;
+        float trail = 1.0 - aEcho / (uTrail + 1.0);                  // the trail thins toward its tail
+        vec3 hot = mix(vec3(1.0), aSeed.rgb, smoothstep(0.0, 0.25, k));   // white-hot at the key, its hand's colour as it rises
+        if (uFlame > 0.5) {
+          float flick = 0.5 + 0.5 * sin(uT * 41.0 + aSeed.w * 97.0);
+          vec3 warm = mix(vec3(1.0, 0.96, 0.85), vec3(1.0, 0.7, 0.38), smoothstep(0.0, 0.3, k));
+          if (tongue > 0.5) {
+            vA = smoothstep(0.0, 0.04, k) * (1.0 - smoothstep(0.1, 0.85, k)) * trail * 0.8;
+            vC = mix(warm, aSeed.rgb * 1.6, 0.45 + 0.55 * k);
+          } else {
+            vA = smoothstep(0.0, 0.03, k) * (1.0 - smoothstep(0.35, 1.0, k)) * (0.55 + 0.45 * flick);
+            vC = mix(warm, aSeed.rgb, smoothstep(0.25, 1.0, k) * 0.55);
+          }
+        } else if (uSmoke > 0.5) {
+          vA = smoothstep(0.0, 0.12, k) * (1.0 - smoothstep(0.3, 1.0, k)) * uOpacity * trail;
+          vC = mix(hot, uTint, smoothstep(0.1, 0.9, k) * uTintMix);
+        } else {
+          vA = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.45, 1.0, k)) * trail;
+          vC = hot;
+        }
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(uScale * 0.55 * uSize * (1.0 - 0.5 * k) * (0.6 + 0.8 * fract(aSeed.w * 3.7)) / -mv.z, 1.0, 14.0);
+        float jitter = 0.6 + 0.8 * fract(aSeed.w * 3.7);
+        gl_PointSize = uFlame > 0.5
+          ? (tongue > 0.5 ? clamp(uScale * 1.0 * uSize * (1.0 - 0.5 * k) / -mv.z, 2.0, 18.0) : clamp(uScale * 0.45 * uSize * jitter * (1.0 - 0.4 * k) / -mv.z, 1.5, 6.0))
+          : uSmoke > 0.5
+          ? clamp(uScale * 0.9 * uSize * (1.0 + uGrow * k) * jitter / -mv.z, 1.0, 96.0)
+          : clamp(uScale * 0.55 * uSize * (1.0 - 0.5 * k) * jitter / -mv.z, 1.0, 14.0);
       }`,
     fragmentShader: /* glsl */`
-      uniform float uBright; varying vec3 vC; varying float vA;
-      void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
-        float s = 1.0 - d * 2.0; gl_FragColor = vec4(vC * (1.2 + 1.8 * s) * uBright, s * s * vA); }`,
+      uniform float uBright, uSmoke, uFlame; varying vec3 vC; varying float vA; varying float vSeed; varying float vK; varying float vTongue;
+      float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        vec2 q = gl_PointCoord - 0.5; float d = length(q);
+        if (d > 0.5) discard;
+        if (uFlame > 0.5) {
+          if (vTongue > 0.5) { float a = exp(-d * d * 14.0); gl_FragColor = vec4(vC * uBright * 1.4, a * vA); }
+          else { float s = 1.0 - d * 2.0; gl_FragColor = vec4(vC * (2.0 + 3.0 * s * s) * uBright, s * s * vA); }
+        } else if (uSmoke > 0.5) {
+          // a soft puff, broken up by two octaves of noise that turn with its age, wispier as it thins
+          vec2 r = q * 3.0 + vSeed * 17.0 + vec2(0.0, vK * 1.5);
+          float n = 0.65 * vnoise(r) + 0.35 * vnoise(r * 2.1 + 5.3);
+          float a = exp(-d * d * 12.0) * mix(1.0, smoothstep(0.2, 0.85, n), 0.35 + 0.4 * vK);
+          gl_FragColor = vec4(vC * uBright, a * vA);
+        } else {
+          float s = 1.0 - d * 2.0; gl_FragColor = vec4(vC * (1.2 + 1.8 * s) * uBright, s * s * vA);
+        }
+      }`,
     transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
   })
   const points = new THREE.Points(geo, material)
@@ -233,21 +303,35 @@ function createCurlPlume() {
     /** the particles alive at song time t: a burst at each onset and a stream while it is held */
     update(notes, t, viewportH, { colorOf, keyX, y, z, opts } = {}) {
       material.uniforms.uT.value = t; material.uniforms.uScale.value = viewportH
-      let n = 0
+      const smoke = opts?.curlLook === 'smoke', flame = opts?.curlLook === 'flame'
+      const echoes = smoke || flame ? Math.max(0, Math.min(TRAIL_MAX, Math.round(opts.curlTrail))) : 0
+      const tongueShare = flame ? material.uniforms.uTongue.value : 0
+      const gap = material.uniforms.uGap.value
+      let n = 0, alive = 0
       if (notes?.length) {
         const life = opts.curlLife * 1.4, burst = opts.curlBurst, rate = opts.curlStream
         let lo = 0, hi = notes.length
         while (lo < hi) { const m = (lo + hi) >> 1; notes[m].time < t - life - 8 ? lo = m + 1 : hi = m }
         const add = (i, j, tb, x, c) => {
-          if (n >= CURL_MAX || t - tb > life || tb > t) return
-          const hh = hash(i * 977 + j, 9)
-          aBirth[n * 4] = x + (hash(i * 977 + j, 10) - 0.5) * 1.8; aBirth[n * 4 + 1] = y; aBirth[n * 4 + 2] = z - hash(i * 977 + j, 11) * 1.5; aBirth[n * 4 + 3] = tb
-          aSeed[n * 4] = c.r; aSeed[n * 4 + 1] = c.g; aSeed[n * 4 + 2] = c.b; aSeed[n * 4 + 3] = hh
-          n++
+          if (tb > t || t - tb > life + echoes * gap) return
+          const hh = hash(i * 977 + j, 9), bx = x + (hash(i * 977 + j, 10) - 0.5) * 1.8, bz = z - hash(i * 977 + j, 11) * 1.5
+          // the particle and its trail (only the echoes already born and not yet gone)
+          const mine = flame ? ((hh * 5.31) % 1 < tongueShare ? echoes : 0) : echoes
+          for (let e = 0; e <= mine; e++) {
+            const age = t - tb - e * gap
+            if (age < 0) break
+            if (age > life) continue
+            if (n >= CURL_MAX) return
+            aBirth[n * 4] = bx; aBirth[n * 4 + 1] = y; aBirth[n * 4 + 2] = bz; aBirth[n * 4 + 3] = tb
+            aSeed[n * 4] = c.r; aSeed[n * 4 + 1] = c.g; aSeed[n * 4 + 2] = c.b; aSeed[n * 4 + 3] = hh
+            aEcho[n] = e
+            n++
+            if (e === 0) alive++
+          }
         }
         for (let i = lo; i < notes.length && notes[i].time <= t && n < CURL_MAX; i++) {
           const nt = notes[i], end = nt.time + Math.max(nt.duration, 0.06)
-          if (end < t - life) continue
+          if (end < t - life - echoes * gap) continue
           const c = colorOf(i), x = keyX(nt.midi), vel = nt.velocity ?? 0.7
           // the burst, spread over the first 60 ms of the note, louder notes more
           const k = Math.round(burst * (0.35 + vel))
@@ -255,13 +339,22 @@ function createCurlPlume() {
           // the stream while the key is held
           if (rate > 0) {
             const dt = 1 / rate, stop = Math.min(end, t)
-            for (let j = Math.max(1, Math.ceil((t - life - nt.time) / dt)); nt.time + j * dt < stop && n < CURL_MAX; j++) add(i, 1000 + j, nt.time + j * dt, x, c)
+            for (let j = Math.max(1, Math.ceil((t - life - echoes * gap - nt.time) / dt)); nt.time + j * dt < stop && n < CURL_MAX; j++) add(i, 1000 + j, nt.time + j * dt, x, c)
           }
         }
       }
       geo.setDrawRange(0, n)
-      bA.needsUpdate = sA.needsUpdate = true
-      return n
+      bA.needsUpdate = sA.needsUpdate = eA.needsUpdate = true
+      this.puffs = n
+      return alive
+    },
+    /** sparkle: glowing points added to the picture; smoke: puffs blended over it, or added (glow) */
+    setLook(look, blend) {
+      const smoke = look === 'smoke'
+      material.uniforms.uSmoke.value = smoke ? 1 : 0
+      material.uniforms.uFlame.value = look === 'flame' ? 1 : 0
+      material.blending = smoke && blend === 'over' ? THREE.NormalBlending : THREE.AdditiveBlending
+      material.needsUpdate = true
     },
   }
 }
@@ -271,7 +364,10 @@ function createCurlPlume() {
  * DIM: the grand's dimensions; LOW..HIGH: the keyboard. colors: { R, L } css colours.
  */
 export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS }) {
-  const HIT_Z = DIM.KEY_BACK - 0.6, HIT_Y = DIM.KEY_TOP + DIM.BLACK_RISE + 0.35
+  // the hit line, where the notes land and the particles start; setOffset moves it forward and up
+  // (a lane stood upright then rises in front of the fallboard's name rather than behind it)
+  const HIT_Z0 = DIM.KEY_BACK - 0.6, HIT_Y0 = DIM.KEY_TOP + DIM.BLACK_RISE + 0.35
+  let HIT_Z = HIT_Z0, HIT_Y = HIT_Y0
   const group = new THREE.Group()
   group.visible = false
   const handColor = { R: new THREE.Color(colors.R), L: new THREE.Color(colors.L) }
@@ -281,7 +377,11 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
     // of the keys coming next, and the finger's number on each lit key
     lane: true, keyWhite: 0.9, keyBlack: 1.4, keyAhead: 0, keyAheadLevel: 0.35, keyFingers: 'auto', keyFingerSize: 1, keyHold: 0,
     // the curl-noise plume: particles rising from each key as it is pressed, and while it is held
-    curl: true, curlBurst: 24, curlStream: 12, curlLife: 2.2, curlRise: 38, curlStrength: 26, curlScale: 0.035, curlEvolve: 0.25, curlSize: 1, curlBright: 1,
+    curl: true, curlBurst: 40, curlStream: 70, curlLife: 1.5, curlRise: 42, curlStrength: 30, curlScale: 0.05, curlEvolve: 0.6, curlSize: 1, curlBright: 1,
+    // flame: the column's half-width (cm) and the share of particles drawn as tongues
+    curlColumn: 2.2, curlTongue: 0.2,
+    // smoke: a trail of puffs along each particle's path, growing, slowing and spreading as it rises
+    curlLook: 'flame', curlBlend: 'over', curlTrail: 10, curlGap: 0.02, curlGrow: 4, curlOpacity: 0.22, curlSpread: 1.5, curlDrag: 0.6, curlTint: '#c9c9d2', curlTintMix: 0.6,
   }
 
   // glyph atlas: L R 1 2 3 4 5
@@ -447,6 +547,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
   sparks.frustumCulled = false; sparks.renderOrder = 7
   group.add(sparks)
   const plume = createCurlPlume()
+  plume.setLook(opts.curlLook, opts.curlBlend)
   group.add(plume.points)
   // what is drawn over her and what she hides: off, the lane draws over everything (the
   // lesson cameras, where her arms come in from below); on, the scene's depth hides it
@@ -486,12 +587,25 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
       plume.material.uniforms.uLife.value = opts.curlLife
       plume.material.uniforms.uSize.value = opts.curlSize
       plume.material.uniforms.uBright.value = opts.curlBright
+      for (const [u, k] of [['uGap', 'curlGap'], ['uTrail', 'curlTrail'], ['uGrow', 'curlGrow'], ['uOpacity', 'curlOpacity'], ['uSpread', 'curlSpread'], ['uDrag', 'curlDrag'], ['uTintMix', 'curlTintMix'], ['uColumn', 'curlColumn'], ['uTongue', 'curlTongue']]) plume.material.uniforms[u].value = +opts[k]
+      plume.material.uniforms.uTint.value.set(opts.curlTint)
+      if (o.curlLook != null || o.curlBlend != null) plume.setLook(opts.curlLook, opts.curlBlend)
     },
     opts,
+    /** move the hit line (and with it the lane, notes, halos and particles) `forward` cm toward
+     * her and `up` cm above the keys; the lit keys and their finger labels stay on the keys */
+    setOffset(forward = 0, up = 0) {
+      HIT_Z = HIT_Z0 + (+forward || 0); HIT_Y = HIT_Y0 + (+up || 0)
+      noteMat.uniforms.uHit.value.set(0, HIT_Y, HIT_Z)
+      pivot.position.set(0, HIT_Y, HIT_Z)
+      hitBar.position.set(0, HIT_Y, HIT_Z)
+      for (const [m, h] of halos) h.position.set(piano.keyX(m), HIT_Y + 0.6, HIT_Z + 0.6)
+    },
     /** the lane's rise behind the keys, degrees (0 flat, #030's First Person 62) */
     setTilt(deg) {
       const a = deg * Math.PI / 180
       noteMat.uniforms.uAlong.value.set(0, Math.sin(a), -Math.cos(a))
+      plume.material.uniforms.uUp.value.set(0, Math.sin(a), -Math.cos(a))
       pivot.rotation.x = a
     },
     /** One of LESSON_VIEWS on `camera`, its aspect and zoom set: the whole keyboard (130 cm)
@@ -609,6 +723,7 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
         s.visible = !!c
       }
       api.particles = opts.curl ? plume.update(notes, t, viewportH, { colorOf, keyX: piano.keyX, y: HIT_Y + 0.5, z: HIT_Z - 0.5, opts }) : plume.update(null, t, viewportH)
+      api.puffs = plume.puffs
       api.on = on
       api.count = n
       return n
@@ -657,6 +772,10 @@ export function lessonSection({ available = true } = {}) {
         title: 'Falling: notes travel toward the keys and land when they sound. Rising: notes grow out of the key as it is played and float away. Both: falling notes, and a faint copy rises from the key once played. Phased: the direction flips every few seconds of the song. Random: each note picks a direction. Fountain: a note rises from its key as it is played, slows, and falls back onto the same key' },
       { key: 'lessonTilt', el: null, type: 'range', min: 0, max: 90, step: 1, default: tiltOf('first'), base: s => tiltOf(s.lessonCam), url: 'ltilt', label: 'Lane tilt', format: v => `${Math.round(v)}°`,
         title: "How far the lane rises behind the keys, about the line where the notes land: 0° flat on the piano, 62° nearly upright (#030's First Person), 90° a wall. Picking a camera sets its own angle" },
+      { key: 'lessonLaneForward', el: null, type: 'range', min: -5, max: 20, step: 0.5, default: 0, url: 'lfwd', label: 'Lane forward', format: v => `${(+v).toFixed(1)} cm`,
+        title: "Moves the line the notes land on, the lane and the particles toward her, over the backs of the keys: with the lane stood upright (80-90 deg) a few cm puts them in front of the piano's name on the fallboard. The lit keys stay where they are" },
+      { key: 'lessonLaneUp', el: null, type: 'range', min: -2, max: 20, step: 0.5, default: 0, url: 'lup', label: 'Lane lift', format: v => `${(+v).toFixed(1)} cm`,
+        title: 'Raises the line the notes land on, the lane and the particles above the keys' },
       { key: 'lessonAhead', el: null, type: 'range', min: 1, max: 6, step: 0.1, default: LOOKAHEAD, url: 'lahead', label: 'Seconds shown', format: v => `${(+v).toFixed(1)} s`,
         title: 'How far ahead the lane shows the notes: fewer seconds, faster notes' },
       { key: 'lessonAutoPause', el: null, type: 'bool', default: false, url: 'lautopause', label: 'Pause at each chord',
@@ -708,6 +827,9 @@ export function lessonKeysSection({ available = true } = {}) {
 /** The particles: #030's sparks, and a plume of curl noise rising from each key she presses. */
 export function lessonFxSection({ available = true } = {}) {
   const on = s => s.lessonCurl
+  const smoke = s => s.lessonCurl && s.lessonCurlLook === 'smoke'
+  const flame = s => s.lessonCurl && s.lessonCurlLook === 'flame'
+  const trails = s => smoke(s) || flame(s)
   const x2 = v => `${(+v).toFixed(2)}x`
   return {
     id: 'lessonFx', label: 'Lesson particles', when: () => available, items: [
@@ -715,17 +837,61 @@ export function lessonFxSection({ available = true } = {}) {
         title: "#030's sparks from where a note lands, thrown up and falling back: how many (0: none)" },
       { key: 'lessonCurl', el: null, type: 'bool', default: true, url: 'lcurl', label: 'Curl plume',
         title: "Particles rising straight up from each key as it is pressed, swirled by curl noise (the curl of a noise field, so they swirl without bunching); white at the key, its hand's colour as they rise" },
-      { key: 'lessonCurlBurst', el: null, type: 'range', min: 0, max: 120, step: 1, default: 24, url: 'lcburst', label: 'Burst', when: on, title: 'Particles at each key stroke (louder notes more)' },
-      { key: 'lessonCurlStream', el: null, type: 'range', min: 0, max: 80, step: 1, default: 12, url: 'lcstream', label: 'Stream', when: on, format: v => `${v}/s`, title: 'Particles a second while a key is held' },
-      { key: 'lessonCurlRise', el: null, type: 'range', min: 0, max: 150, step: 1, default: 38, url: 'lcrise', label: 'Rise speed', when: on, format: v => `${v} cm/s` },
-      { key: 'lessonCurlStrength', el: null, type: 'range', min: 0, max: 120, step: 1, default: 26, url: 'lcstr', label: 'Curl strength', when: on, format: v => `${v} cm/s`, title: 'How hard the noise swirls them: 0 rises in straight lines' },
-      { key: 'lessonCurlScale', el: null, type: 'range', min: 0.005, max: 0.2, step: 0.001, default: 0.035, url: 'lcscale', label: 'Curl scale', when: on, format: v => `${Math.round(1 / v)} cm eddies`, title: 'The size of the eddies: smaller values, larger swirls' },
-      { key: 'lessonCurlEvolve', el: null, type: 'range', min: 0, max: 2, step: 0.01, default: 0.25, url: 'lcevolve', label: 'Turbulence drift', when: on, format: x2, title: 'How fast the eddies change over the song (0: a still field, every plume follows the same paths)' },
-      { key: 'lessonCurlLife', el: null, type: 'range', min: 0.3, max: 6, step: 0.1, default: 2.2, url: 'lclife', label: 'Lifetime', when: on, format: v => `${(+v).toFixed(1)} s` },
+      { key: 'lessonCurlBurst', el: null, type: 'range', min: 0, max: 160, step: 1, default: 40, url: 'lcburst', label: 'Burst', when: on, title: 'Particles at each key stroke (louder notes more)' },
+      { key: 'lessonCurlStream', el: null, type: 'range', min: 0, max: 200, step: 1, default: 70, url: 'lcstream', label: 'Stream', when: on, format: v => `${v}/s`, title: 'Particles a second while a key is held' },
+      { key: 'lessonCurlRise', el: null, type: 'range', min: 0, max: 150, step: 1, default: 42, url: 'lcrise', label: 'Rise speed', when: on, format: v => `${v} cm/s` },
+      { key: 'lessonCurlStrength', el: null, type: 'range', min: 0, max: 120, step: 1, default: 30, url: 'lcstr', label: 'Curl strength', when: on, format: v => `${v} cm/s`, title: 'How hard the noise swirls them: 0 rises in straight lines' },
+      { key: 'lessonCurlScale', el: null, type: 'range', min: 0.005, max: 0.2, step: 0.001, default: 0.05, url: 'lcscale', label: 'Curl scale', when: on, format: v => `${Math.round(1 / v)} cm eddies`, title: 'The size of the eddies: smaller values, larger swirls' },
+      { key: 'lessonCurlEvolve', el: null, type: 'range', min: 0, max: 2, step: 0.01, default: 0.6, url: 'lcevolve', label: 'Turbulence drift', when: on, format: x2, title: 'How fast the eddies change over the song (0: a still field, every plume follows the same paths)' },
+      { key: 'lessonCurlLife', el: null, type: 'range', min: 0.3, max: 6, step: 0.1, default: 1.5, url: 'lclife', label: 'Lifetime', when: on, format: v => `${(+v).toFixed(1)} s` },
       { key: 'lessonCurlSize', el: null, type: 'range', min: 0.2, max: 4, step: 0.05, default: 1, url: 'lcsize', label: 'Size', when: on, format: x2 },
       { key: 'lessonCurlBright', el: null, type: 'range', min: 0.1, max: 3, step: 0.05, default: 1, url: 'lcbright', label: 'Brightness', when: on, format: x2 },
+      { key: 'lessonCurlLook', el: null, type: 'select', default: 'flame', url: 'lclook', label: 'Look', when: on, options: [['flame', 'Flame (sparks and tongues over each key)'], ['smoke', 'Smoke (soft trailing puffs)'], ['sparkle', 'Sparkle (glowing points)']],
+        title: 'Smoke: each particle a trail of soft puffs that grow, slow down, spread out and fade toward the smoke colour as they rise. Sparkle: small glowing points' },
+      { key: 'lessonFlameColumn', el: null, type: 'range', min: 0.5, max: 8, step: 0.1, default: 2.2, url: 'lccol', label: 'Column width', when: flame, format: v => `${(2 * v).toFixed(1)} cm`,
+        title: 'How wide the flame over each key may swirl (it widens a little as it rises)' },
+      { key: 'lessonFlameTongue', el: null, type: 'range', min: 0, max: 0.8, step: 0.01, default: 0.2, url: 'lctongue', label: 'Tongues', when: flame, format: v => `${Math.round(v * 100)} %`,
+        title: "The share of particles drawn as soft streaks in the hand's colour; the rest are fine sparks" },
+      { key: 'lessonSmokeBlend', el: null, type: 'select', default: 'over', url: 'lcblend', label: 'Smoke blend', when: smoke, options: [['over', 'Over the picture (real smoke)'], ['glow', 'Added (glowing smoke)']],
+        title: 'Over: the smoke covers what is behind it, as smoke does. Added: it brightens what is behind it, a glowing haze' },
+      { key: 'lessonSmokeTrail', el: null, type: 'range', min: 0, max: 12, step: 1, default: 10, url: 'lctrail', label: 'Trail', when: trails, format: v => `${v} puffs`, title: 'Puffs drawn behind each particle along its own path: more joins them into ribbons (and costs more)' },
+      { key: 'lessonSmokeGap', el: null, type: 'range', min: 0.01, max: 0.15, step: 0.005, default: 0.02, url: 'lcgap', label: 'Trail spacing', when: trails, format: v => `${Math.round(v * 1000)} ms`, title: 'How far back along the path each puff of the trail is: longer trails, gappier' },
+      { key: 'lessonSmokeGrow', el: null, type: 'range', min: 0, max: 12, step: 0.1, default: 4, url: 'lcgrow', label: 'Puff growth', when: smoke, format: v => `${(1 + +v).toFixed(1)}x`, title: 'How much a puff swells over its life' },
+      { key: 'lessonSmokeOpacity', el: null, type: 'range', min: 0.02, max: 1, step: 0.01, default: 0.22, url: 'lcopac', label: 'Smoke density', when: smoke, format: v => `${Math.round(v * 100)} %` },
+      { key: 'lessonSmokeSpread', el: null, type: 'range', min: 0, max: 6, step: 0.1, default: 1.5, url: 'lcspread', label: 'Spread with height', when: smoke, format: x2, title: 'How much harder the curl pulls as the smoke ages, widening the plume as it rises' },
+      { key: 'lessonSmokeDrag', el: null, type: 'range', min: 0, max: 4, step: 0.05, default: 0.6, url: 'lcdrag', label: 'Drag', when: smoke, format: v => `${(+v).toFixed(2)}/s`, title: 'How fast the rise slows: smoke loses its push and drifts' },
+      { key: 'lessonSmokeColor', el: null, type: 'color', default: '#c9c9d2', url: 'lcsmoke', label: 'Smoke colour', when: smoke },
+      { key: 'lessonSmokeTint', el: null, type: 'range', min: 0, max: 1, step: 0.01, default: 0.6, url: 'lctint', label: 'Fade to smoke colour', when: smoke, format: v => `${Math.round(v * 100)} %`, title: "How far the hand's colour turns to the smoke colour as it rises" },
     ],
   }
+}
+
+// Built-in looks of lesson mode: each sets the lesson settings it names, and every other lesson
+// setting back to its default (the camera and the hand colours are kept as chosen), so a look
+// is the same whatever was on before. A setting a look leaves out takes its default.
+export const LESSON_PRESETS = {
+  classic: { label: "Classic (#030's lesson mode)", set: { lessonCurl: false, lessonSparks: 1 } },
+  smoke: { label: 'Smoke over the keys', set: {} },
+  flame: { label: 'Flame (sparks and tongues)', set: { lessonCurl: true, lessonCurlLook: 'flame' } },
+  ember: { label: 'Embers', set: { lessonCurlLook: 'sparkle', lessonCurlBurst: 60, lessonCurlStream: 30, lessonCurlRise: 60, lessonCurlStrength: 45, lessonSparks: 2, lessonGlow: 1.3 } },
+  incense: { label: 'Incense (thin, slow wisps)', set: { lessonCurlLook: 'smoke', lessonCurlBurst: 8, lessonCurlStream: 20, lessonCurlRise: 18, lessonCurlStrength: 14, lessonCurlScale: 0.02, lessonCurlLife: 5,
+    lessonSmokeTrail: 12, lessonSmokeGap: 0.04, lessonSmokeGrow: 2, lessonSmokeOpacity: 0.3, lessonSmokeDrag: 0.3, lessonSmokeTint: 0.85, lessonSparks: 0 } },
+  storm: { label: 'Storm (wild, thick)', set: { lessonCurlLook: 'smoke', lessonCurlBurst: 90, lessonCurlRise: 70, lessonCurlStrength: 90, lessonCurlScale: 0.06, lessonCurlEvolve: 1.2, lessonSmokeGrow: 7, lessonSmokeOpacity: 0.3, lessonSmokeSpread: 4, lessonSparks: 3 } },
+  glowsmoke: { label: 'Glowing haze', set: { lessonCurlLook: 'smoke', lessonSmokeBlend: 'glow', lessonSmokeTint: 0.2, lessonSmokeOpacity: 0.18, lessonSmokeGrow: 6, lessonCurlBright: 1.4 } },
+  clean: { label: 'Clean (notes only, no bed)', set: { lessonBg: 'clear', lessonCurl: false, lessonSparks: 0, lessonHalos: false, lessonLines: false } },
+  study: { label: 'Study (slow, wide, labelled)', set: { lessonAhead: 4.5, lessonWidth: 1.3, lessonCurl: false, lessonSparks: 0.5, lessonBgAlpha: 0.95 } },
+}
+const PRESET_KEEPS = new Set(['lesson', 'lessonCam', 'lessonTilt', 'lessonRH', 'lessonLH'])
+
+/** Apply a built-in look (LESSON_PRESETS) to a settings store that holds the Lesson sections. */
+export function applyLessonPreset(settings, name) {
+  const pr = LESSON_PRESETS[name]
+  if (!pr) return false
+  for (const it of [...lessonSection().items, ...lessonFxSection().items]) {
+    if (PRESET_KEEPS.has(it.key) || !settings.item(it.key)) continue
+    settings.set(it.key, it.key in pr.set ? pr.set[it.key] : settings.defaultOf(it.key))
+  }
+  return true
 }
 
 /**
@@ -758,6 +924,9 @@ export function createLessonMode(settings, lesson, { camera, bokeh = null, avail
       sparks: +S.get('lessonSparks'), curl: S.get('lessonCurl'), curlBurst: +S.get('lessonCurlBurst'), curlStream: +S.get('lessonCurlStream'),
       curlRise: +S.get('lessonCurlRise'), curlStrength: +S.get('lessonCurlStrength'), curlScale: +S.get('lessonCurlScale'), curlEvolve: +S.get('lessonCurlEvolve'),
       curlLife: +S.get('lessonCurlLife'), curlSize: +S.get('lessonCurlSize'), curlBright: +S.get('lessonCurlBright'),
+      curlLook: S.get('lessonCurlLook'), curlBlend: S.get('lessonSmokeBlend'), curlTrail: +S.get('lessonSmokeTrail'), curlGap: +S.get('lessonSmokeGap'), curlGrow: +S.get('lessonSmokeGrow'),
+      curlOpacity: +S.get('lessonSmokeOpacity'), curlSpread: +S.get('lessonSmokeSpread'), curlDrag: +S.get('lessonSmokeDrag'), curlTint: S.get('lessonSmokeColor'), curlTintMix: +S.get('lessonSmokeTint'),
+      curlColumn: +S.get('lessonFlameColumn'), curlTongue: +S.get('lessonFlameTongue'),
     })
     lesson.setColors({ R: S.get('lessonRH'), L: S.get('lessonLH') })
   }
@@ -775,6 +944,7 @@ export function createLessonMode(settings, lesson, { camera, bokeh = null, avail
       if (!api.active()) return false
       const cam = S.get('lessonCam'), own = cam !== 'page'
       lesson.setTilt(+S.get('lessonTilt'))
+      lesson.setOffset(+S.get('lessonLaneForward'), +S.get('lessonLaneUp'))
       saved.moved = own
       if (own) {
         saved.pos.copy(camera.position); saved.quat.copy(camera.quaternion); saved.fov = camera.fov
@@ -799,6 +969,24 @@ export function createLessonMode(settings, lesson, { camera, bokeh = null, avail
     },
   }
   api.study = createLessonStudy(S, lesson, transport, { active: api.active })
+  // the built-in looks in the studio's Lesson folder, once the studio has made it
+  const addLooks = studio => {
+    const folder = studio?.folders?.get('lesson')
+    if (!folder || folder.__looks) return
+    folder.__looks = true
+    const st = { look: '' }
+    const b = folder.addBinding(st, 'look', { label: 'Look', index: 0, options: [{ text: 'Choose a look...', value: '' }, ...Object.entries(LESSON_PRESETS).map(([v, p]) => ({ text: p.label, value: v }))] })
+    b.element.title = 'A built-in look: sets the lane and particle settings (the camera and the hand colours stay), which you can then change'
+    b.on('change', ev => { if (ev.value) { if (!S.get('lesson')) S.set('lesson', true); applyLessonPreset(S, ev.value) } })
+  }
+  /** the studio (mountStudio's answer): the Look list goes in its Lesson folder once it opens */
+  api.attachStudio = mounted => {
+    const open = mounted.open
+    mounted.open = async (...a) => { const st = await open(...a); addLooks(st); return st }
+    mounted.studio?.then(addLooks)
+    return mounted
+  }
+  api.applyPreset = name => applyLessonPreset(S, name)
   globalThis.__lesson = { mode: api, view: lesson }   // (for the tests)
   return api
 }
@@ -833,6 +1021,8 @@ export function fillLessonMenu(settings, root) {
   sel('lessonCam', 'View', [['top', 'From above (flat lane)'], ['first', 'First person (upright lane)'], ['page', "The page's camera"]], 'Top down over the keys, or as she sees them')
   sel('lessonDir', 'Notes', LESSON_DIRS)
   range('lessonAhead', 'Seconds shown', 1, 6, 0.1, v => `${v.toFixed(1)} s`)
+  range('lessonTilt', 'Lane tilt', 0, 90, 1, v => `${Math.round(v)}°`)
+  range('lessonLaneForward', 'Lane forward', -5, 20, 0.5, v => `${v.toFixed(1)} cm`)
   add('<div class="sect">Study</div>')
   chk('lessonAutoPause', 'Pause at each chord', 'Stop on every chord so its lit keys and finger numbers can be studied; Resume goes on to the next')
   chk('lessonLane', 'Falling notes', 'Off: lit keys alone, each with its finger number on it')
