@@ -2,6 +2,15 @@
 
 What each experiment does and how, newest first. The short list is in the [README](README.md).
 
+## 2 Dec 2026
+
+[#059 Dussek in WebAssembly](059_dussek.html): [Dussek](https://ccoors.github.io/dussek/)'s engine in the browser ([notes](dussek/README.md))
+- Dussek, by Christian Friedrich Coors, simulates every note as it is played: hammers, plectra, tangents and mallets on coupled string and bar modes, dampers and pedals, sympathetic resonance, the soundboard's radiation to two microphones and the room, each instrument fitted from free recordings. Its Rust engine (github.com/ccoors/dussek at 2c7d14b, AGPL-3.0) is in dussek/engine with three changes for wasm32: a build's threads run one after another (`par::scope`), an instrument is read from memory (`Instrument::from_bytes`), and the plugin's C ABI is left out. dussek/wasm puts a small C ABI over it; `dussek/build.sh` makes dussek.wasm, 1.6 MB, with no imports, SIMD128
+- Its 41 instruments (nine grands, four uprights, six harpsichords, the clavichord, harps, guitars, zithers, mallets, thumb pianos; CC BY / CC BY-SA 4.0, 27 MB) are in dussek/instruments; Weidinger's brass is left out
+- dussek/worklet.js runs it in an AudioWorklet. The page: the instrument menu, the live parameters (room, hardness, sympathetic resonance, the noises, dynamic range, the piano's condition), each instrument's own (mallets, harpsichord registers and buff and lute stops, the vibraphone's motor, the clavichord's bebung), and the tuning (A4, nine temperaments, five microphone positions, the lid), which builds a new engine that takes over the sounding strings
+- Against the same engine built natively, the wasm build's render of a 9 s passage differs by -119 dB (`dussek/test/compare.mjs`). It plays Grand A at 12% of a core in Node and 14-16% in Chromium; building an instrument takes 1-2 s (6 s for the three-register harpsichord) on the audio thread, silent meanwhile
+- A sound elsewhere too: soundfont-engine's `DussekBackend` (`loadSoundFont('dussek:grand_a')`) on #032, #045 (#049, #050, #054) and #030 (Dussek Grand A, Grand D, Upright D, with its own room at half under the hall), in the video export (notation3d/video-export.js, rendered offline on the page's thread) and on #022 (`dussek_piano.js`, `?dussek=<id>` for another instrument). Browser tests: `dussek/test/browser.mjs`, `integration.mjs`, `export.mjs`
+
 ## 1 Dec 2026
 
 [#058 Gestures](058_gestures.html): the pianist's expressive gestures, and #032's Performance -> Gestures ([notes](pianist/research/02_gestures.md))

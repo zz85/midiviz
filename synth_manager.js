@@ -7,7 +7,8 @@ class SynthManager {
     oxisynth: { label: 'OxiSynth', module: './oxisynth_piano.js', global: 'OxiSynthPiano', esm: false },
     spessasynth: { label: 'SpessaSynth', module: './spessasynth_piano.js', global: 'SpessaSynthPiano', esm: false },
     fluidweb: { label: 'RustySynth', module: './fluidweb_piano.js', global: 'FluidWebPiano', esm: false },
-    physical_piano: { label: 'Physical Piano', module: './physical_piano.js', global: 'PhysicalPiano', esm: true }
+    physical_piano: { label: 'Physical Piano', module: './physical_piano.js', global: 'PhysicalPiano', esm: true },
+    dussek_piano: { label: 'Dussek (#059)', module: './dussek_piano.js', global: 'DussekPiano', esm: true }
   };
 
   static loaded = {};

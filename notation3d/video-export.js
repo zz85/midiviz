@@ -113,6 +113,30 @@ class OfflineSynth {
 			}
 			return new OfflineSynth(synth, schedule)
 		}
+		// 'dussek:<id>': #059, Dussek's engine in WebAssembly (dussek/), stereo, on this thread
+		if (soundfonts.length === 1 && /^dussek(:|$)/.test(soundfonts[0])) {
+			const { DussekModule } = await import(new URL('../dussek/dussek-core.js', import.meta.url))
+			const { dussekFiles, dussekInstrumentId } = await import(new URL('../soundfont-engine/src/backends/dussek.js', import.meta.url))
+			const wasm = await WebAssembly.compileStreaming(fetch(new URL('../dussek/dussek.wasm', import.meta.url)))
+			const [json, data] = await dussekFiles(dussekInstrumentId(soundfonts[0]))
+			const BLOCK = 1024, e = new DussekModule(wasm).create(new Uint8Array(json), new Uint8Array(data), SAMPLE_RATE, '', BLOCK)
+			e.setParams({ room: 0.5 })
+			let gain = volume, out = new Float32Array(2 * BLOCK)
+			const synth = {
+				note_on: (ch, k, v) => e.noteOn(0, k, v), note_off: (ch, k) => e.noteOff(0, k),
+				control_change: (ch, cc, v) => { if (cc === 64) e.control(0, 0, v / 127); else if (cc === 66) e.control(0, 2, v >= 64 ? 1 : 0); else if (cc === 67) e.control(0, 1, v / 127); else if (cc === 7) gain = v / 110 },
+				program_change: () => {}, all_sound_off: () => e.silence(), free: () => e.destroy(),
+				render: n => {
+					if (out.length < 2 * n) out = new Float32Array(2 * n)
+					for (let o = 0; o < n; o += BLOCK) {
+						const m = Math.min(BLOCK, n - o), [l, r] = e.process(m)
+						for (let i = 0; i < m; i++) { out[2 * (o + i)] = l[i] * gain; out[2 * (o + i) + 1] = r[i] * gain }
+					}
+					return out.subarray(0, 2 * n)
+				},
+			}
+			return new OfflineSynth(synth, schedule)
+		}
 		const mod = await import(`${vendorPath}/oxisynth/oxisynth.js`)
 		await mod.default()
 		const synth = new mod.OxiSynthRaw(SAMPLE_RATE)

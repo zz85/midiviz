@@ -18,7 +18,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend } from '../soundfont-engine/src/index.js'
+import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend, DussekBackend } from '../soundfont-engine/src/index.js'
 import { addSoundParams } from '../pianist/sound-params.js'
 import { midiToSchedule } from '../notation3d/midi-score.js'
 import { applyAutoPedal, beatsFromMidi, describeAutoPedal } from '../pedal/auto-pedal.js'
@@ -1109,7 +1109,7 @@ export async function boot(plug = {}) {
     // 'physical-piano' is no soundfont: the modal-string piano model of ../physical-piano/
     // (#056), in an AudioWorklet in the hall's own context, as on #032
     const PHYSICAL = 'physical-piano', MODAL = 'modal-piano'   // (#057: the modal Steinway, modal-piano/, partial sets fitted from a reference engine's NY Steinway D)
-    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (#056, no download)'], [MODAL, 'Modal Steinway (#057, 150 kB)']]
+    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (#056, no download)'], [MODAL, 'Modal Steinway (#057, 150 kB)'], ['dussek:grand_a', 'Dussek Grand A (#059, 0.7 MB + 1.6 MB engine)'], ['dussek:grand_d', 'Dussek Grand D (#059)'], ['dussek:upright_d', 'Dussek Upright D (#059)']]   // (#059: Dussek's engine in WebAssembly, dussek/)
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))
     if (LOWQ) { $('sf').options[1].defaultSelected = true; $('sf').value = SOUNDFONTS[1][0] }
     let soundParams = null   // (pianist/sound-params.js, once the settings exist)
@@ -1119,12 +1119,12 @@ export async function boot(plug = {}) {
       try {
         // the two models (#056, #057) are no soundfonts: each is a worklet in the hall's own
         // context, so it gets the room as OxiSynth does (which opens the context the hall wraps)
-        const model = v === PHYSICAL ? 'PhysicalPianoBackend' : v === MODAL ? 'ModalPianoBackend' : null
+        const model = v === PHYSICAL ? 'PhysicalPianoBackend' : v === MODAL ? 'ModalPianoBackend' : v.startsWith('dussek') ? 'DussekBackend' : null
         if (model !== (engine._backend?.constructor?.name ?? null)) {
           if (model && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
           // (phones: no resonance bank, the 88 idle strings that ring under the pedal; ?board=modal: the synthetic soundboard)
           engine.setBackend(v === PHYSICAL ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } })
-            : v === MODAL ? new ModalPianoBackend({ audioContext: hall.ctx }) : 'oxisynth')
+            : v === MODAL ? new ModalPianoBackend({ audioContext: hall.ctx }) : model === 'DussekBackend' ? new DussekBackend({ audioContext: hall.ctx, params: { room: 0.5 } }) : 'oxisynth')
           engine.on('error', e => setStatus('Sound failed: ' + (e.error?.message || e), true, 4000))
           soundParams?.resend()   // (the studio's sliders for this model, as they stand)
         }

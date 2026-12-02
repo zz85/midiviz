@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171719">
+  <title>Experiment #059 - Dussek in WebAssembly</title>
+  <!--
+    Experiment #059 - Dussek (https://ccoors.github.io/dussek/, github.com/ccoors/dussek), a
+    physically modelled piano, harpsichord, harp and percussion instrument by Christian Friedrich
+    Coors: its Rust engine compiled to WebAssembly and run in an AudioWorklet, with its
+    instruments. Engine AGPL-3.0-or-later, instruments CC BY / CC BY-SA 4.0. See dussek/README.md.
+  -->
+  <style>
+    :root { color-scheme: dark; --bg: #171719; --panel: #202024; --panel2: #28282e; --ink: #ece8e0; --muted: #aaa5a0; --line: #3d3b42; --gold: #e4b665; --blue: #73c6e8; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { padding: 24px; }
+    main { width: min(1180px, 100%); margin: 0 auto; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+    h1 { margin: 0; font: 400 clamp(22px, 3vw, 34px)/1.1 Georgia, serif; color: #f6e8cb; }
+    header a, .intro a, .help a { color: var(--blue); }
+    header > a { color: var(--muted); text-decoration: none; font-size: 12px; }
+    .intro { max-width: 820px; margin: 6px 0 0; color: var(--muted); }
+    .toolbar, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 12px; margin-bottom: 12px; }
+    button, select, input { font: inherit; }
+    button { border: 1px solid #6d5734; border-radius: 8px; background: var(--gold); color: #20170b; padding: 8px 14px; font-weight: 650; cursor: pointer; }
+    button.pedal { background: var(--panel2); color: var(--ink); border-color: var(--line); }
+    button.pedal.down { background: var(--blue); color: #0b1a20; border-color: #4a8aa4; }
+    button:disabled { opacity: .55; cursor: default; }
+    select { min-height: 34px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); padding: 4px 8px; color: var(--ink); }
+    .toolbar label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+    #stats { margin-bottom: 12px; padding: 9px 12px; border-radius: 8px; background: #111114; color: #c9c5be; font: 12px ui-monospace, monospace; min-height: 34px; }
+    #stats.busy { color: var(--gold); }
+    #keys { display: block; width: 100%; height: 150px; border-radius: 10px; background: #111; touch-action: none; cursor: pointer; }
+    .workspace { display: grid; grid-template-columns: minmax(320px, 440px) 1fr; gap: 12px; margin-top: 12px; }
+    .card { padding: 14px; min-width: 0; }
+    .card h2 { margin: 14px 0 8px; color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+    .card h2:first-child { margin-top: 0; }
+    .params { display: grid; gap: 7px; }
+    .params label { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(130px, 1.4fr) 54px; gap: 10px; align-items: center; color: var(--muted); }
+    .params label.check { grid-template-columns: minmax(140px, 1fr) auto; }
+    .params output { color: var(--muted); text-align: right; font: 12px ui-monospace, monospace; }
+    .params input[type=range] { width: 100%; }
+    input[type=range] { accent-color: var(--gold); }
+    .help { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+    .credit { margin: 10px 0 0; color: #8d8882; font-size: 11px; }
+    kbd { border: 1px solid #55515a; border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: var(--ink); font: 11px ui-monospace, monospace; }
+    #scope, #spectrum { display: block; width: 100%; height: 150px; margin-top: 10px; border-radius: 10px; background: #111; }
+    @media (max-width: 820px) { body { padding: 14px; } .workspace { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>#059 · Dussek in WebAssembly</h1>
+        <p class="intro"><a href="https://ccoors.github.io/dussek/">Dussek</a> is a free instrument by Christian Friedrich Coors in which every note is simulated as it is played: hammers, plectra, tangents and mallets on coupled string and bar modes, dampers and pedals, sympathetic resonance, the soundboard's radiation to two microphones and the room. Here its Rust engine, unchanged but for three small changes for a target without threads or files (<a href="dussek/README.md">notes</a>), is compiled to WebAssembly and runs in an AudioWorklet, with Dussek's 41 instruments. It is a sound in <a href="032_pianist.html">#032</a>, <a href="045_pathtracer.html">#045</a>, <a href="030_concert_stage.html">#030</a>, their video export and <a href="022_synthesia_multi_synth.html">#022</a> too.</p>
+      </div>
+      <a href="README.md">← all experiments</a>
+    </header>
+
+    <div class="toolbar">
+      <button id="start">Start audio</button>
+      <label>Instrument <select id="inst"></select></label>
+      <button id="sustain" class="pedal" title="Sustain pedal (hold Space; the slider gives half pedal)">Sustain</button>
+      <input id="sustainAmt" type="range" min="0" max="127" value="127" title="How far the sustain pedal goes down" style="width: 80px">
+      <button id="sostenuto" class="pedal" title="Sostenuto pedal (hold Shift)">Sostenuto</button>
+      <button id="soft" class="pedal" title="Soft pedal (hold Alt)">Soft</button>
+      <label>Velocity <input id="vel" type="range" min="1" max="127" value="80" style="width: 90px"><output id="velV">80</output></label>
+      <label>Song <select id="song"></select></label>
+      <button id="play" disabled>Play</button>
+      <label>MIDI in <select id="midi"><option value="">none</option></select></label>
+    </div>
+    <div id="stats">Press Start, then play the keys, the computer keyboard (<kbd>A</kbd>–<kbd>K</kbd> white, <kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd> black, <kbd>Z</kbd>/<kbd>X</kbd> octave) or a MIDI keyboard.</div>
+    <canvas id="keys" width="1760" height="300"></canvas>
+
+    <div class="workspace">
+      <div class="card">
+        <h2>Sound</h2>
+        <div id="live" class="params"></div>
+        <h2>Condition</h2>
+        <div id="wear" class="params"></div>
+        <div id="extraBox"><h2>This instrument</h2><div id="extra" class="params"></div></div>
+        <h2>Tuning and microphones</h2>
+        <div id="tune" class="params"></div>
+        <p class="help">The sliders above act at once, each from the next note where it is a strike's (hardness, wear). Tuning and the microphones are compiled into the engine: a change builds a new engine (two to six seconds, the output silent meanwhile), which then takes over the strings that are still sounding, as the plugin does.</p>
+        <p class="credit" id="credit"></p>
+      </div>
+      <div class="card">
+        <h2>Output</h2>
+        <canvas id="scope" width="1200" height="300"></canvas>
+        <canvas id="spectrum" width="1200" height="300"></canvas>
+        <p class="help">The waveform and its spectrum (20 Hz to 10 kHz, logarithmic). Struck hard, a grand's bass shows its partials stretched by the strings' stiffness, the unisons beating; under the pedal the undamped strings ring along with what is played. The engine's level is not normalised between instruments: a limiter after it catches peaks above −0.2 dBFS (the count in the status line).</p>
+        <p class="help">Built from <a href="https://github.com/ccoors/dussek">github.com/ccoors/dussek</a> at commit 2c7d14b: <code>dussek/build.sh</code>. Rendered in Node, the WebAssembly build agrees with the same engine built natively to −119 dB (<code>dussek/test/compare.mjs</code>), and plays Grand A at 12% of one core.</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="tonejs-midi.js"></script>
+  <script type="module">
+    import { SoundFontEngine, MidiScheduler, DussekBackend, dussekInstruments } from './soundfont-engine/src/index.js'
+    import { midiToSchedule } from './notation3d/midi-score.js'
+
+    const $ = id => document.getElementById(id)
+    const q = new URLSearchParams(location.search)
+    const engine = new SoundFontEngine({ backend: new DussekBackend() })
+    const backend = () => engine._backend
+    let started = false, loading = false
+    const held = new Set()
+    const instruments = await dussekInstruments()
+    const byId = Object.fromEntries(instruments.map(i => [i.id, i]))
+    let current = byId[q.get('instrument')] ? q.get('instrument') : 'grand_a'
+
+    // --- instruments ---
+    {
+      const groups = new Map()
+      for (const i of instruments) {
+        if (!groups.has(i.group)) { const g = document.createElement('optgroup'); g.label = i.group; groups.set(i.group, g); $('inst').appendChild(g) }
+        groups.get(i.group).appendChild(new Option(`${i.name} (${(i.bytes / 1e6).toFixed(1)} MB)`, i.id))
+      }
+      $('inst').value = current
+    }
+
+    // --- parameters (Dussek's live parameters, as its midi2wav --param takes them; 1 = as fitted) ---
+    const LIVE = [
+      ['volume', 'Volume', 0, 3, 0.01, 1], ['room', 'Room', 0, 3, 0.01, 1], ['hardness', 'Hardness', 0.25, 4, 0.01, 1],
+      ['sympathetic', 'Sympathetic resonance', 0, 3, 0.01, 1], ['knock', 'Action knock', 0, 3, 0.01, 1], ['release', 'Release noise', 0, 3, 0.01, 1],
+      ['pedal', 'Pedal noise', 0, 3, 0.01, 1], ['variation', 'Strike variation', 0, 2, 0.01, 0], ['dynamics', 'Dynamic range (dB)', 10, 70, 0.5, 45],
+    ]
+    const WEAR = [
+      ['hammer', 'Hammer felt worn', 0, 1, 0.01, 0], ['voicing', 'Hammers uneven', 0, 1, 0.01, 0], ['damper', 'Dampers worn', 0, 1, 0.01, 0],
+      ['action', 'Action noisy', 0, 1, 0.01, 0], ['phantom', 'Phantom partials', 0, 1, 0.01, 0], ['grooves', 'Hammer grooves', 0, 1, 0.01, 0],
+      ['buzz', 'Damper buzz', 0, 1, 0.01, 0], ['rattle', 'Rattle', 0, 1, 0.01, 0],
+    ]
+    const params = {}
+    function slider(box, [k, label, min, max, step, def], onChange) {
+      const l = document.createElement('label')
+      const v = def
+      l.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${v}"><output>${v}</output>`
+      const inp = l.querySelector('input'), out = l.querySelector('output')
+      inp.oninput = () => { out.value = inp.value; onChange(+inp.value) }
+      box.appendChild(l)
+      return inp
+    }
+    const setParam = (k, v) => { params[k] = v; backend()?.setParams({ [k]: v }) }
+    for (const p of LIVE) slider($('live'), p, v => setParam(p[0], v))
+    for (const p of WEAR) slider($('wear'), p, v => setParam(p[0], v))
+    for (const p of [...LIVE, ...WEAR]) params[p[0]] = p[5]
+
+    function check(box, label, on, onChange) {
+      const l = document.createElement('label'); l.className = 'check'
+      l.innerHTML = `<span>${label}</span><input type="checkbox" ${on ? 'checked' : ''}>`
+      l.querySelector('input').onchange = e => onChange(e.target.checked)
+      box.appendChild(l)
+    }
+    function choice(box, label, options, value, onChange) {
+      const l = document.createElement('label'); l.className = 'check'
+      l.innerHTML = `<span>${label}</span><select></select>`
+      const s = l.querySelector('select')
+      options.forEach((o, i) => s.add(new Option(o, i)))
+      s.value = value
+      s.onchange = () => onChange(+s.value)
+      box.appendChild(l)
+    }
+
+    // the instrument's own controls: mallets, registers and stops, the motor, the bebung
+    function buildExtra() {
+      const i = byId[current], box = $('extra')
+      box.innerHTML = ''
+      const fresh = {}
+      if (i.mallets) { fresh.mallet = 0; choice(box, 'Mallet', i.mallets, 0, v => setParam('mallet', v)) }
+      if (i.registers) {
+        fresh.stops = 1
+        i.registers.forEach((r, b) => check(box, `Register ${r}`, b === 0, on => setParam('stops', on ? (params.stops | 1 << b) : (params.stops & ~(1 << b)) || 1)))
+      }
+      if (i.buff) { fresh.buff = 0; check(box, 'Buff stop (pads on the strings)', false, on => setParam('buff', on ? 1 : 0)) }
+      if (i.lute) { fresh.lute = 0; check(box, 'Lute stop (plucked near the nut)', false, on => setParam('lute', on ? 1 : 0)) }
+      if (i.motor) {
+        Object.assign(fresh, { motor: 1, motor_rate: 7, motor_depth: 0.7 })
+        check(box, 'Motor (tremolo)', true, on => setParam('motor', on ? 1 : 0))
+        slider(box, ['motor_rate', 'Motor speed (Hz)', 1, 12, 0.1, 7], v => setParam('motor_rate', v))
+        slider(box, ['motor_depth', 'Motor depth', 0, 1, 0.01, 0.7], v => setParam('motor_depth', v))
+      }
+      if (i.bebung) { fresh.bebung = 30; slider(box, ['bebung', 'Bebung (cents, mod wheel)', 0, 60, 1, 30], v => setParam('bebung', v)) }
+      for (const k of ['mallet', 'stops', 'buff', 'lute', 'motor', 'motor_rate', 'motor_depth', 'bebung']) delete params[k]
+      Object.assign(params, fresh)
+      $('extraBox').style.display = box.childElementCount ? '' : 'none'
+      $('credit').textContent = `${i.name}: Dussek's instrument ${i.id}, ${i.license}; its sources in dussek/instruments/${i.id}/LICENSE.md.`
+    }
+
+    // --- tuning (compiled into the engine: a change builds a new one that adopts the old) ---
+    const tuning = { a4: 440, temperament: 0, key: 0, mic: 0, lid: 1 }
+    const TEMPERAMENTS = ['Equal', 'Meantone 1/4 comma', 'Meantone 1/6 comma', 'Werckmeister III', 'Kirnberger III', 'Vallotti', 'Young II', 'Lehman (Bach)', 'As recorded']
+    const MICS = ['Where it was recorded', 'At the player', 'In the audience', 'Close: the hammers', 'Close: the tail']
+    const tuningText = () => Object.entries(tuning).map(([k, v]) => `${k}=${v}`).join(',')
+    let retune = null
+    const applyTuning = () => {
+      clearTimeout(retune)
+      retune = setTimeout(async () => {
+        if (!started || loading) return
+        status('Building the engine at the new tuning…', true)
+        try { await backend().setTuning(tuningText()); status('') } catch (e) { status('Tuning failed: ' + e.message) }
+      }, 250)
+    }
+    slider($('tune'), ['a4', 'A4 (Hz)', 415, 466, 1, 440], v => { tuning.a4 = v; applyTuning() })
+    choice($('tune'), 'Temperament', TEMPERAMENTS, 0, v => { tuning.temperament = v; applyTuning() })
+    choice($('tune'), 'Its key', ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'], 0, v => { tuning.key = v; applyTuning() })
+    choice($('tune'), 'Microphones', MICS, 0, v => { tuning.mic = v; applyTuning() })
+    slider($('tune'), ['lid', 'Lid (0 shut, 2 off)', 0, 2, 0.05, 1], v => { tuning.lid = v; applyTuning() })
+
+    // --- start, loading ---
+    let statusText = ''
+    let statusTimer = null
+    // a message holds the status line until the next one; a finished one (not busy) for 3 s, then the stats take it back
+    function status(text, busy = false) {
+      statusText = text; clearTimeout(statusTimer)
+      $('stats').classList.toggle('busy', busy)
+      if (text) $('stats').textContent = text
+      if (text && !busy) statusTimer = setTimeout(() => { statusText = '' }, 3000)
+    }
+    async function load(id) {
+      loading = true
+      current = id
+      buildExtra()
+      const i = byId[id]
+      status(`Loading ${i.name} (${(i.bytes / 1e6).toFixed(1)} MB) and building it: the strings' modes, the soundboard's radiation, the room…`, true)
+      engine.allNotesOff(); held.clear(); drawKeys()
+      const b = backend()
+      b._params = { ...params }; b._tuning = tuningText()
+      try {
+        await engine.loadSoundFont('dussek:' + id)
+        status(`${i.name} built in ${(b.loadMs / 1000).toFixed(1)} s.`)
+        const u = new URL(location.href); u.searchParams.set('instrument', id); history.replaceState(null, '', u)
+      } catch (e) { status(`${i.name} failed: ${e.message}`) }
+      loading = false
+    }
+    async function start() {
+      if (started) return
+      started = true
+      $('start').disabled = true; $('start').textContent = 'Running'
+      await engine.resume()
+      await load(current)
+      scope()
+      setInterval(async () => {
+        if (loading || statusText) return
+        const s = await backend()?.stats()
+        if (s && !statusText) $('stats').textContent = `${byId[current].name} · ${s.voices} sounding voices, ${s.modes} string modes · audio thread ${(s.load * 100).toFixed(0)}% busy · peak ${s.peak > 0 ? (20 * Math.log10(s.peak)).toFixed(1) : '-inf'} dBFS${s.limited ? ` · limiter ${s.limited} samples` : ''}`
+      }, 500)
+      $('play').disabled = false
+    }
+    $('start').onclick = start
+    $('inst').onchange = async () => { const id = $('inst').value; if (!started) { current = id; buildExtra(); await start() } else await load(id) }
+    buildExtra()
+
+    // --- pedals ---
+    const pedal = { sustain: 0, sostenuto: 0, soft: 0 }
+    function setPedal(name, down) {
+      const cc = { sustain: 64, sostenuto: 66, soft: 67 }[name]
+      const v = down ? (name === 'sustain' ? +$('sustainAmt').value : 127) : 0
+      pedal[name] = v
+      $(name).classList.toggle('down', down)
+      engine.controlChange(0, cc, v)
+    }
+    for (const name of ['sustain', 'sostenuto', 'soft']) {
+      $(name).onpointerdown = e => { e.preventDefault(); start(); setPedal(name, true) }
+      $(name).onpointerup = $(name).onpointerleave = () => { if (pedal[name]) setPedal(name, false) }
+    }
+    $('sustainAmt').oninput = () => { if (pedal.sustain) setPedal('sustain', true) }
+    $('vel').oninput = () => { $('velV').value = $('vel').value }
+
+    // --- keyboard ---
+    const cv = $('keys'), g = cv.getContext('2d')
+    const FIRST = 21, LAST = 108
+    const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12)
+    const whites = []
+    for (let m = FIRST; m <= LAST; m++) if (!isBlack(m)) whites.push(m)
+    const ww = cv.width / whites.length
+    const keyRect = m => {
+      if (!isBlack(m)) { const i = whites.indexOf(m); return { x: i * ww, y: 0, w: ww, h: cv.height } }
+      const i = whites.indexOf(m - 1)
+      return { x: (i + 1) * ww - ww * 0.3, y: 0, w: ww * 0.6, h: cv.height * 0.62 }
+    }
+    function drawKeys() {
+      const rev = byId[current]?.reversed_keys
+      g.clearRect(0, 0, cv.width, cv.height)
+      for (const m of whites) { const r = keyRect(m); g.fillStyle = held.has(m) ? '#e4b665' : rev ? '#2a2420' : '#ece8e0'; g.fillRect(r.x + 1, 0, r.w - 2, r.h); if (m % 12 === 0) { g.fillStyle = '#777'; g.font = '18px system-ui'; g.fillText('C' + (m / 12 - 1), r.x + 4, r.h - 8) } }
+      for (let m = FIRST; m <= LAST; m++) if (isBlack(m)) { const r = keyRect(m); g.fillStyle = held.has(m) ? '#e4b665' : rev ? '#e9e1cf' : '#1a1a1e'; g.fillRect(r.x, 0, r.w, r.h) }
+    }
+    const keyAt = (x, y) => {
+      const px = x * cv.width / cv.clientWidth, py = y * cv.height / cv.clientHeight
+      for (let m = FIRST; m <= LAST; m++) if (isBlack(m)) { const r = keyRect(m); if (px >= r.x && px < r.x + r.w && py < r.h) return m }
+      for (const m of whites) { const r = keyRect(m); if (px >= r.x && px < r.x + r.w) return m }
+      return null
+    }
+    function noteOn(m, vel = +$('vel').value) { if (m == null || held.has(m)) return; start(); held.add(m); engine.noteOn(m, vel / 127, 0); drawKeys() }
+    function noteOff(m) { if (m == null || !held.has(m)) return; held.delete(m); engine.noteOff(m, 0); drawKeys() }
+    const pointers = new Map()
+    cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(); const m = keyAt(e.clientX - r.left, e.clientY - r.top); const vel = Math.round(40 + 87 * Math.min(1, (e.clientY - r.top) / r.height)); pointers.set(e.pointerId, m); noteOn(m, vel) }
+    cv.onpointermove = e => { if (!pointers.has(e.pointerId)) return; const r = cv.getBoundingClientRect(); const m = keyAt(e.clientX - r.left, e.clientY - r.top); const was = pointers.get(e.pointerId); if (m !== was) { noteOff(was); pointers.set(e.pointerId, m); noteOn(m) } }
+    cv.onpointerup = cv.onpointercancel = e => { noteOff(pointers.get(e.pointerId)); pointers.delete(e.pointerId) }
+    drawKeys()
+
+    // computer keyboard
+    let octave = 60
+    const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16 }
+    const down = new Map()
+    addEventListener('keydown', e => {
+      if (e.repeat || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return
+      if (e.code === 'Space') { e.preventDefault(); start(); setPedal('sustain', true); return }
+      if (e.key === 'Shift') { start(); setPedal('sostenuto', true); return }
+      if (e.key === 'Alt') { e.preventDefault(); start(); setPedal('soft', true); return }
+      if (e.key === 'z') { octave = Math.max(24, octave - 12); return }
+      if (e.key === 'x') { octave = Math.min(96, octave + 12); return }
+      const k = KEYMAP[e.key]; if (k == null) return
+      const m = octave + k; down.set(e.key, m); noteOn(m)
+    })
+    addEventListener('keyup', e => {
+      if (e.code === 'Space') { setPedal('sustain', false); return }
+      if (e.key === 'Shift') { setPedal('sostenuto', false); return }
+      if (e.key === 'Alt') { setPedal('soft', false); return }
+      const m = down.get(e.key); if (m != null) { down.delete(e.key); noteOff(m) }
+    })
+
+    // --- Web MIDI ---
+    if (navigator.requestMIDIAccess) navigator.requestMIDIAccess().then(acc => {
+      const sel = $('midi')
+      const refresh = () => { sel.innerHTML = '<option value="">none</option>'; for (const i of acc.inputs.values()) sel.add(new Option(i.name, i.id)) }
+      refresh(); acc.onstatechange = refresh
+      let cur = null
+      sel.onchange = () => {
+        if (cur) cur.onmidimessage = null
+        cur = acc.inputs.get(sel.value) || null
+        if (!cur) return
+        start()
+        cur.onmidimessage = ({ data: [st, a, b] }) => {
+          const type = st & 0xf0, ch = st & 15
+          if (type === 0x90 && b > 0) { held.add(a); engine.noteOn(a, b / 127, ch); drawKeys() }
+          else if (type === 0x80 || (type === 0x90 && b === 0)) { held.delete(a); engine.noteOff(a, ch); drawKeys() }
+          else if (type === 0xb0) { engine.controlChange(ch, a, b); if (a === 64) $('sustain').classList.toggle('down', b >= 32); if (a === 66) $('sostenuto').classList.toggle('down', b >= 64); if (a === 67) $('soft').classList.toggle('down', b >= 64) }
+          else if (type === 0xe0) engine.pitchBend(ch, a | (b << 7))
+        }
+      }
+    }).catch(() => {})
+
+    // --- songs ---
+    const SONGS = [['midis/deb_clai.mid', 'Debussy - Clair de lune'], ['midis/mond_3.mid', 'Beethoven - Moonlight, 3rd movement'], ['midis/deb_arabesque_1.mid', 'Debussy - Arabesque 1'],
+      ['midis/bach_846.mid', 'Bach - Prelude in C, BWV 846 (a harpsichord)'], ['midis/bach_goldberg_aria.mid', 'Bach - Goldberg Variations, Aria'], ['midis/comptine.mid', 'Tiersen - Comptine d\'un autre ete (a vibraphone, a kalimba)'],
+      ['midis/appass_1.mid', 'Beethoven - Appassionata I'], ['midis/alkan_op75_toccatina.mid', 'Alkan - Toccatina']]
+    for (const [v, l] of SONGS) $('song').add(new Option(l, v))
+    let scheduler = null
+    $('play').onclick = async () => {
+      await start()
+      if (scheduler?.playing) { scheduler.stop(); for (let c = 0; c < 16; c++) engine.controlChange(c, 64, 0); engine.allNotesOff(); $('play').textContent = 'Play'; held.clear(); drawKeys(); return }
+      const buf = await (await fetch($('song').value)).arrayBuffer()
+      const s = midiToSchedule(new Midi(buf))
+      if (!scheduler) {
+        scheduler = new MidiScheduler({
+          noteOn: (m, v, c) => { held.add(m); engine.noteOn(m, v, c); drawKeys() },
+          noteOff: (m, c) => { held.delete(m); engine.noteOff(m, c); drawKeys() },
+          controlChange: (c, cc, v) => { engine.controlChange(c, cc, v); if (cc === 64) $('sustain').classList.toggle('down', v >= 32) },
+          audioContext: engine.audioContext, resume: () => engine.resume(),
+        }, { workletPath: 'soundfont-engine/src/scheduler-worklet.js' })
+        await scheduler.init()
+        scheduler.on('end', () => { $('play').textContent = 'Play'; held.clear(); drawKeys() })
+      }
+      scheduler.load(s); scheduler.seek(0); scheduler.play()
+      $('play').textContent = 'Stop'
+    }
+
+    // --- scope and spectrum ---
+    function scope() {
+      const ctx = engine.audioContext, an = ctx.createAnalyser()
+      an.fftSize = 4096; an.smoothingTimeConstant = 0.6
+      backend().node.connect(an)
+      const sc = $('scope'), sg = sc.getContext('2d'), buf = new Float32Array(2048)
+      const sp = $('spectrum'), pg = sp.getContext('2d'), fb = new Float32Array(an.frequencyBinCount)
+      const fx = f => Math.log(f / 20) / Math.log(10000 / 20) * sp.width
+      const draw = () => {
+        an.getFloatTimeDomainData(buf)
+        sg.fillStyle = '#111'; sg.fillRect(0, 0, sc.width, sc.height)
+        sg.strokeStyle = '#73c6e8'; sg.lineWidth = 2; sg.beginPath()
+        for (let i = 0; i < buf.length; i++) { const x = i / buf.length * sc.width, y = sc.height / 2 - buf[i] * sc.height / 2; i ? sg.lineTo(x, y) : sg.moveTo(x, y) }
+        sg.stroke()
+        an.getFloatFrequencyData(fb)
+        pg.fillStyle = '#111'; pg.fillRect(0, 0, sp.width, sp.height)
+        pg.strokeStyle = '#333'; pg.lineWidth = 1
+        for (const f of [50, 100, 200, 500, 1000, 2000, 5000]) { pg.beginPath(); pg.moveTo(fx(f), 0); pg.lineTo(fx(f), sp.height); pg.stroke() }
+        pg.strokeStyle = '#e4b665'; pg.lineWidth = 2; pg.beginPath()
+        const hz = ctx.sampleRate / an.fftSize
+        let first = true
+        for (let i = 1; i < fb.length; i++) { const f = i * hz; if (f < 20 || f > 10000) continue; const x = fx(f), y = sp.height * (-fb[i] - 10) / 100; first ? pg.moveTo(x, y) : pg.lineTo(x, y); first = false }
+        pg.stroke()
+        requestAnimationFrame(draw)
+      }
+      draw()
+    }
+  </script>
+</body>
+</html>

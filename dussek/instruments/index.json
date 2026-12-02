@@ -1,0 +1,392 @@
+{
+ "source": "https://github.com/ccoors/dussek (instruments/, v0.5.0+, commit 2c7d14b)",
+ "instruments": [
+  {
+   "id": "grand_a",
+   "name": "Grand A",
+   "group": "Grand pianos",
+   "bytes": 710009,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_b",
+   "name": "Grand B",
+   "group": "Grand pianos",
+   "bytes": 703319,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_c",
+   "name": "Grand C",
+   "group": "Grand pianos",
+   "bytes": 702966,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_d",
+   "name": "Grand D",
+   "group": "Grand pianos",
+   "bytes": 707032,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_e",
+   "name": "Grand E",
+   "group": "Grand pianos",
+   "bytes": 702692,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_f",
+   "name": "Grand F",
+   "group": "Grand pianos",
+   "bytes": 704797,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_g",
+   "name": "Grand G",
+   "group": "Grand pianos",
+   "bytes": 703907,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_h",
+   "name": "Grand H",
+   "group": "Grand pianos",
+   "bytes": 708303,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "grand_i",
+   "name": "Grand I",
+   "group": "Grand pianos",
+   "bytes": 707951,
+   "license": "CC BY 4.0",
+   "body": "grand",
+   "pedals": true
+  },
+  {
+   "id": "upright_a",
+   "name": "Upright A",
+   "group": "Upright pianos",
+   "bytes": 683320,
+   "license": "CC BY 4.0",
+   "body": "upright",
+   "pedals": true
+  },
+  {
+   "id": "upright_b",
+   "name": "Upright B",
+   "group": "Upright pianos",
+   "bytes": 682853,
+   "license": "CC BY 4.0",
+   "body": "upright",
+   "pedals": true
+  },
+  {
+   "id": "upright_c",
+   "name": "Upright C",
+   "group": "Upright pianos",
+   "bytes": 686657,
+   "license": "CC BY-SA 4.0",
+   "body": "upright",
+   "pedals": true
+  },
+  {
+   "id": "upright_d",
+   "name": "Upright D",
+   "group": "Upright pianos",
+   "bytes": 694674,
+   "license": "CC BY 4.0",
+   "body": "upright",
+   "pedals": true
+  },
+  {
+   "id": "harpsichord",
+   "name": "Harpsichord A",
+   "group": "Harpsichords",
+   "bytes": 680391,
+   "license": "CC BY 4.0",
+   "reversed_keys": true,
+   "body": "harpsichord",
+   "buff": true
+  },
+  {
+   "id": "flemish",
+   "name": "Harpsichord B",
+   "group": "Harpsichords",
+   "bytes": 1144580,
+   "license": "CC BY 4.0",
+   "reversed_keys": true,
+   "body": "harpsichord",
+   "registers": [
+    "8\u2032",
+    "4\u2032",
+    "8\u2032 II"
+   ],
+   "buff": true,
+   "lute": true
+  },
+  {
+   "id": "french",
+   "name": "Harpsichord C",
+   "group": "Harpsichords",
+   "bytes": 684178,
+   "license": "CC BY 4.0",
+   "reversed_keys": true,
+   "body": "harpsichord",
+   "buff": true
+  },
+  {
+   "id": "italian",
+   "name": "Harpsichord D",
+   "group": "Harpsichords",
+   "bytes": 678366,
+   "license": "CC BY 4.0",
+   "reversed_keys": true,
+   "body": "harpsichord",
+   "buff": true
+  },
+  {
+   "id": "harpsichord_e",
+   "name": "Harpsichord E",
+   "group": "Harpsichords",
+   "bytes": 909210,
+   "license": "CC BY 4.0",
+   "reversed_keys": true,
+   "body": "harpsichord",
+   "registers": [
+    "8\u2032",
+    "8\u2032 II"
+   ],
+   "buff": true
+  },
+  {
+   "id": "harpsichord_f",
+   "name": "Harpsichord F",
+   "group": "Harpsichords",
+   "bytes": 909122,
+   "license": "CC BY 4.0",
+   "reversed_keys": true,
+   "body": "harpsichord",
+   "registers": [
+    "8\u2032",
+    "8\u2032 II"
+   ],
+   "buff": true
+  },
+  {
+   "id": "clavichord",
+   "name": "Clavichord",
+   "group": "Clavichords",
+   "bytes": 634843,
+   "license": "CC BY 4.0",
+   "body": "clavichord",
+   "bebung": true
+  },
+  {
+   "id": "harp",
+   "name": "Harp A",
+   "group": "Harps",
+   "bytes": 617066,
+   "license": "CC BY 4.0",
+   "body": "harp"
+  },
+  {
+   "id": "leverharp",
+   "name": "Harp B",
+   "group": "Harps",
+   "bytes": 611098,
+   "license": "CC BY 4.0",
+   "body": "leverharp"
+  },
+  {
+   "id": "guitar",
+   "name": "Guitar",
+   "group": "Guitars",
+   "bytes": 619412,
+   "license": "CC BY 4.0",
+   "body": "guitar"
+  },
+  {
+   "id": "strumstick",
+   "name": "Strumstick",
+   "group": "Guitars",
+   "bytes": 607976,
+   "license": "CC BY 4.0",
+   "body": "strumstick"
+  },
+  {
+   "id": "dantranh",
+   "name": "Dan tranh",
+   "group": "Zithers",
+   "bytes": 626643,
+   "license": "CC BY 4.0",
+   "body": "dantranh"
+  },
+  {
+   "id": "psaltery",
+   "name": "Psaltery",
+   "group": "Zithers",
+   "bytes": 610974,
+   "license": "CC BY 4.0",
+   "body": "psaltery"
+  },
+  {
+   "id": "balafon",
+   "name": "Balafon",
+   "group": "Percussion",
+   "bytes": 692262,
+   "license": "CC BY 4.0",
+   "mallets": [
+    "Traditional",
+    "Hard",
+    "Soft"
+   ],
+   "body": "balafon"
+  },
+  {
+   "id": "bells",
+   "name": "Bells",
+   "group": "Percussion",
+   "bytes": 643499,
+   "license": "CC BY 4.0",
+   "mallets": [
+    "Plastic",
+    "Brass"
+   ],
+   "body": "bells"
+  },
+  {
+   "id": "crotales",
+   "name": "Crotales",
+   "group": "Percussion",
+   "bytes": 631279,
+   "license": "CC BY 4.0",
+   "body": "crotales"
+  },
+  {
+   "id": "glockenspiel",
+   "name": "Glockenspiel A",
+   "group": "Percussion",
+   "bytes": 618811,
+   "license": "CC BY 4.0",
+   "body": "bells"
+  },
+  {
+   "id": "glockenspiel_b",
+   "name": "Glockenspiel B",
+   "group": "Percussion",
+   "bytes": 582976,
+   "license": "CC BY 4.0",
+   "body": "bells"
+  },
+  {
+   "id": "handchimes",
+   "name": "Hand chimes",
+   "group": "Percussion",
+   "bytes": 784049,
+   "license": "CC BY 4.0",
+   "body": "handchimes"
+  },
+  {
+   "id": "marimba",
+   "name": "Marimba",
+   "group": "Percussion",
+   "bytes": 639743,
+   "license": "CC BY 4.0",
+   "mallets": [
+    "Yarn",
+    "Cord",
+    "Rubber"
+   ],
+   "body": "marimba"
+  },
+  {
+   "id": "tongue_drum",
+   "name": "Tongue drum",
+   "group": "Percussion",
+   "bytes": 795896,
+   "license": "CC BY 4.0",
+   "body": "tonguedrum"
+  },
+  {
+   "id": "chimes",
+   "name": "Tubular bells",
+   "group": "Percussion",
+   "bytes": 702766,
+   "license": "CC BY 4.0",
+   "body": "chimes"
+  },
+  {
+   "id": "vibraphone",
+   "name": "Vibraphone",
+   "group": "Percussion",
+   "bytes": 698931,
+   "license": "CC BY 4.0",
+   "body": "vibraphone",
+   "motor": true
+  },
+  {
+   "id": "xylophone",
+   "name": "Xylophone",
+   "group": "Percussion",
+   "bytes": 592647,
+   "license": "CC BY 4.0",
+   "mallets": [
+    "Rosewood",
+    "Hard rubber"
+   ],
+   "body": "xylophone"
+  },
+  {
+   "id": "kalimba",
+   "name": "Kalimba",
+   "group": "Thumb pianos",
+   "bytes": 890180,
+   "license": "CC BY 4.0",
+   "body": "kalimba"
+  },
+  {
+   "id": "mbira",
+   "name": "Mbira A",
+   "group": "Thumb pianos",
+   "bytes": 796134,
+   "license": "CC BY 4.0",
+   "body": "kalimba"
+  },
+  {
+   "id": "mavembe",
+   "name": "Mbira B",
+   "group": "Thumb pianos",
+   "bytes": 876328,
+   "license": "CC BY 4.0",
+   "body": "kalimba"
+  },
+  {
+   "id": "nyunga",
+   "name": "Nyunga nyunga",
+   "group": "Thumb pianos",
+   "bytes": 776346,
+   "license": "CC BY 4.0",
+   "body": "kalimba"
+  }
+ ]
+}

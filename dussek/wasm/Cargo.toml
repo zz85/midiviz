@@ -1,0 +1,22 @@
+[package]
+name = "dussek-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "midiviz #059: Dussek's engine (github.com/ccoors/dussek, AGPL-3.0-or-later) as a WebAssembly module for an AudioWorklet"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dussek = { path = "../engine" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[dev-dependencies]
+serde_json = "1"
