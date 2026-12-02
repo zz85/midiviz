@@ -110,6 +110,7 @@ export class DussekBackend extends BaseBackend {
     this.emit('loading', { path });
     try {
       const [json, data] = await dussekFiles(id);
+      if (!this._node) return;   // disposed while it fetched
       const loaded = this._wait('loaded');
       // copies, so the cache keeps its buffers
       this._node.port.postMessage({ op: 'load', id, json: json.slice(0), data: data.slice(0), tuning: this._tuning, params: this._params });

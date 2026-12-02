@@ -12,11 +12,12 @@ const server = createServer(async (req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r))
 const base = `http://127.0.0.1:${server.address().port}`
 const { chromium } = await import(process.env.PLAYWRIGHT || '/tmp/pw/node_modules/playwright-core/index.mjs')
-const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'] })
 let failed = 0
-// (#030 lists Dussek too, but there OxiSynth's own AudioContext is the hall's, and switching away
-// from OxiSynth to any worklet model (#056, #057, #059) closes it: that page's own bug, CHANGELOG)
-const PAGES = (process.env.PAGES || '032_pianist.html').split(',')
+// (#030 and #032 play OxiSynth through the hall's AudioContext, which OxiSynth's WASM owns: a
+// switch to a worklet model once closed it as the dropped synth was collected. gc() forces that
+// collection, so the check is the same on every run)
+const PAGES = (process.env.PAGES || '030_concert_stage.html,032_pianist.html').split(',')
 for (const page_ of PAGES) {
   const page = await browser.newPage()
   const errors = []
@@ -37,6 +38,7 @@ for (const page_ of PAGES) {
         // the module-scoped engine isn't global: ask the worklet through any DussekBackend the page made
         const b = globalThis.__dussekBackends?.at(-1)
         if (b?.instrument === 'grand_d') {
+          for (let i = 0; i < 3; i++) { globalThis.gc?.(); await new Promise(r => setTimeout(r, 300)) }
           await b.audioContext.resume()   // (a page resumes it on its play button)
           for (const k of [48, 55, 64]) b.noteOn(k, 0.8, 0)
           await new Promise(r => setTimeout(r, 600))

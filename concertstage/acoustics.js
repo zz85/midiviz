@@ -71,6 +71,9 @@ export function installAcoustics() {
     constructor(...a) {
       super(...a)
       window.AudioContext = Base   // one-shot: later contexts are ordinary
+      // (a module that took the class itself, as OxiSynth's WASM glue does, builds more of them:
+      // those are ordinary too, so the hall stays the first one's)
+      if (api.ctx) return
       const real = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination').get.call(this)
       const input = this.createGain()
       input.channelCount = 2; input.channelCountMode = 'explicit'
