@@ -32,7 +32,7 @@ On the pages: **Performance -> Sustain pedal** (As written, else automatic / As 
 1. Notes within 35 ms are one onset; each onset is a place the pedal may change.
 2. A dynamic programme splits the piece into segments of up to 16 onsets and 5 s, each pedalled or dry, maximising over the pedalled ones
 
-   `harmony * H + open * length - blur * D - silence * S`, less `change * (1 - beat * strength)` for each change.
+   `harmony * H + open * length - blur * D - silence * S`, less `change * (1 - beat * strength) + offbeat` for each change, `offbeat` only where the change's onset is on a half beat or no beat (and the file has beats).
 
    For every pair of notes that the pedal makes sound together beyond their written overlap, both decaying with a time constant by register (3.0 s below E2, 1.6 s to B3, 0.8 s to G#5, 0.4 s above), H is that extra overlap weighted by the interval's consonance and D by its roughness (semitone 1, major seventh 0.85, whole tone 0.55, tritone 0.3, fifths and octaves near 0; a compound interval 0.55 or 0.3 of the simple one; low clashes up to 1.6 times rougher, those above E5 half). S is the time in the segment when no key is held, which the pedal would fill. A key struck again ends its old note's ring there. Each sum is a few exponentials kept per decay class, so a segment costs O(1) once its notes are in: 130 ms for an average file in Node, under 0.5 s for a Liszt rhapsody.
 3. Each pedalled segment after another starts with a legato change: up 50 ms after its first onset and down 200 ms later (`clear`), while the onset's longest note is still held. Where that note is let go sooner, the pedal goes down 20 ms before it goes and up 200 ms before that, as early as 150 ms ahead of the onset (`preLift`), so the old harmony stops a moment early, as in a quick change; the dampers stay 40 ms on the strings at the least. After a dry stretch the pedal goes down 30 ms after the onset. The last chord rings 1.2 s past its end.
@@ -49,13 +49,29 @@ The soft pedal shifts the action so each hammer strikes fewer strings, for whole
 
 `node pedal/test/eval-una-corda.mjs` against those 12 files, in 100 ms frames: F1 50.9, macro F1 60.8, accuracy 68.4%, down 23% of the time where the pianists have it down 40%. A threshold at the piece's median scores higher (F1 61) but puts it down for half of every piece; the setting chosen keeps it to the soft passages. On the other 154 files: none in 29, a median 19% of the time; Clair de lune 65%, Jimbo's Lullaby 91%, the E minor Prelude 69%. Pianists who never use it (piano-midi.de writes no CC 67) have no say in this. The physical piano (#056) plays it 15% softer and shifts the hammer off one string; the soundfont synths ignore CC 67.
 
+## Where the changes land
+
+`node pedal/test/where.mjs [--auto]` places each pedal release at the onset before it and counts where those onsets are: on which beat, on a chord change (#041's `harmony/harmony.js`), at a phrase start (`pianist/rig.js`'s phrase rule), against every onset of the music. On the 114 files (beats on the 96 with a grid):
+
+| | downbeat | other beat | off the beat | on a chord change | at a phrase start |
+|---|---|---|---|---|---|
+| every onset (chance) | 11% | 22% | 67% | 20% | 4% |
+| the players' changes | 39% | 43% | 19% | 49% | 5% |
+| the players' lifts (up over 0.5 s) | 32% | 40% | 28% | 38% | 10% |
+| automatic, before | 34% | 34% | 31% | 47% | 5% |
+| automatic, with `offbeat` | 36% | 39% | 26% | 48% | 5% |
+
+The beat pulls hardest: 81% of the players' changes are on a beat. Half are on a chord change, but they change at only 34% of #041's chord changes, pedalling through passing chords. Phrases hardly count for changes (5% against 4% by chance); the longer lifts come at a phrase start 2.5 times as often as chance, before 22% of phrase starts.
+
+The automatic pedal changed off the beat too often, so a change on a half beat or none now costs `offbeat` (0.3) more, and a change costs 0.35 in place of 0.4 so that as many are kept. Counted as `eval.mjs` counts (an onset within 60 ms of a beat or of a half beat in compound time): off the beat 29.7% -> 21.3%, the players 19.0%; macro F1 52.4 as before, change F1 51.8 -> 51.5, pedalled 77.6% -> 76.2%. The same weight helps Romantic, Impressionist and Pop (off the beat 28-29% -> 21-22%, F1 the same or up: Chopin, Liszt and Rachmaninoff with Romantic, change F1 55.0 -> 55.6). Dry keeps 0: with any off-beat cost its Mozart change F1 falls (53.0 -> 49.9 at 0.1), since its changes are cheap and the cost shuts out those on the beat too.
+
 ## How well
 
 `node pedal/test/eval.mjs` takes every file in `midis/` with a pedal of its own (113: 96 from piano-midi.de, 17 from MAESTRO; orchestral reductions left out), removes the pedal, writes one, and compares it with the file's. Frames are 10 ms with each gap under 0.3 s closed, so they compare pedalled stretches with dry ones; macro F1 averages the F1 of the pedalled frames and of the dry ones (holding the pedal down throughout scores about 39). A change counts where a release of ours is within 0.25 s of one of the file's.
 
 | | macro F1 | change F1 (P / R) | pedalled |
 |---|---|---|---|
-| automatic, classical | 52.5 | 52.0 (50.4 / 59.5) | 77% |
+| automatic, classical | 52.4 | 51.5 (50.9 / 58.5) | 76% |
 | a change at every new lowest note | 37.8 | 27.9 (17.4 / 95.3) | 99% |
 | held throughout | 38.6 | 0 | 100% |
 | none | 23.2 | 0 | 0% |
@@ -69,6 +85,7 @@ The weights were chosen by grid search on these same 113 files, so the numbers a
 
 - `node --test pedal/test/auto-pedal.test.mjs`: 12 tests: intervals, broken chords pedalled and changed at each new harmony, the legato change's timing, a detached chromatic bass and staccato chords left dry, event order, the modes and channels of `applyAutoPedal`, beats from a file's grid and none from a performance, a strong beat's cheaper change, a second call starting from the file; the una corda down through a 12 s soft passage and up before the loud one, none for a 2 s dip or a single velocity, and judged apart from the file's sustain pedal.
 - `node pedal/test/eval.mjs [--style romantic] [--files regex] [--rows] [--opts '{"blur":8}']`: the comparison above.
+- `node pedal/test/where.mjs [--auto] [--files regex]`: where the files' (and the automatic) pedal changes land, as above (2 min).
 - `node pedal/test/dampers.mjs [grand_b] [--clear 0.12,0.2]`: how far a change of each length takes the old chord down on a Dussek instrument.
 - `node pedal/test/eval-una-corda.mjs [--rows] [--opts '{"soft":0.45}']`: the una corda's comparison.
 - `node pedal/test/pages.mjs`: #032, #045 and #054 headless (the folder served at `BASE`, playwright-core and Chromium as in `ui/test/pathtrace-url.mjs`): a file without a pedal gets one, None takes it away and Automatic brings it back while it plays, a file's own pedal is kept and gets an una corda that the checkbox takes away, and `?pedal=always&pedalstyle=romantic` is read.

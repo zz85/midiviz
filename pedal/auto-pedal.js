@@ -32,21 +32,22 @@ const PIANO_PROGRAMS = new Set([0, 1, 2, 3, 4, 5, 6, 7])
 // presets: blur weighs the dissonance, change the cost of a pedal change, beat how much cheaper a change is on a beat
 export const PEDAL_STYLES = {
   // fitted on the 113 pedalled piano files in midis/ (pedal/README.md): the default
-  classical: { harmony: 1, ring: 0, blur: 10, silence: 10, open: 1, change: 0.4, beat: 0.8 },
+  classical: { harmony: 1, ring: 0, blur: 10, silence: 10, open: 1, change: 0.35, beat: 0.8, offbeat: 0.3 },
   // more pedal, longer segments, less care for blur (Chopin, Liszt, Rachmaninoff)
-  romantic: { harmony: 1, ring: 0, blur: 5, silence: 6, open: 1.6, change: 0.4, beat: 0.8 },
+  romantic: { harmony: 1, ring: 0, blur: 5, silence: 6, open: 1.6, change: 0.4, beat: 0.8, offbeat: 0.3 },
   // washes of sound held through passing dissonance (Debussy, Ravel, Satie)
-  impressionist: { harmony: 1, ring: 0, blur: 6, silence: 6, open: 1.4, change: 0.4, beat: 0.8 },
+  impressionist: { harmony: 1, ring: 0, blur: 6, silence: 6, open: 1.4, change: 0.4, beat: 0.8, offbeat: 0.3 },
   // little pedal: Baroque and early Classical, counterpoint, scales
-  dry: { harmony: 1, ring: 0, blur: 20, silence: 15, open: 0.6, change: 0.25, beat: 0.8 },
+  dry: { harmony: 1, ring: 0, blur: 20, silence: 15, open: 0.6, change: 0.25, beat: 0.8, offbeat: 0 },   // (an off-beat cost loses dry's changes on the beat too)
   // a change on every chord, on the beat (pop and film arrangements)
-  pop: { harmony: 1, ring: 0, blur: 8, silence: 8, open: 1.2, change: 0.5, beat: 0.95 },
+  pop: { harmony: 1, ring: 0, blur: 8, silence: 8, open: 1.2, change: 0.5, beat: 0.95, offbeat: 0.3 },
 }
 
 const DEFAULTS = {
   style: 'classical',
   pivot: 76,           // roughness falls with register: 1 at a pivot-30 lower note, 0 at the pivot...
   floor: 0.5,          // ...but never below this
+  offbeat: 0,          // the cost a change off the beat adds, where the file has beats
   chordWindow: 0.035,  // onsets this close are one chord
   upLag: 0.05,         // pedal up this long after the onset that changes it (MAESTRO median 53 ms)
   downGap: 0.12,       // and down again this long after it goes up (MAESTRO median 155 ms, piano-midi.de 111)
@@ -265,7 +266,8 @@ export function autoPedal(notes, options = {}) {
   best[0][0] = 0
   const cost = (a, prev, cur) => {
     if (a === 0 || (!prev && !cur)) return 0
-    const c = o.change * (1 - o.beat * strength[a])
+    // cheaper on a strong beat; dearer off the beat (`offbeat`: an onset on a half beat or on no beat)
+    const c = o.change * (1 - o.beat * strength[a]) + (o.beats?.length && strength[a] < 0.5 ? o.offbeat : 0)
     return prev && cur ? c : c * 0.5
   }
   for (let a = 0; a < K; a++) {

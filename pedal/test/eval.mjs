@@ -89,27 +89,42 @@ for (const f of fs.readdirSync(dir).filter(f => /\.mid$/.test(f) && !SKIP.test(f
   const ch = truth[0].channel
   const ref = truth.filter(c => c.channel === ch).map(c => ({ time: c.time, value: c.value }))
   const t0 = notes[0].time, t1 = notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
-  const r = autoPedal(notes, { style, beats: beatsFromMidi(midi), ...opts })
+  const beats = beatsFromMidi(midi)
+  const r = autoPedal(notes, { style, beats, ...opts })
   const R = closeGaps(framesOf(ref, t0, t1))
-  const score = ev => { const E = closeGaps(framesOf(ev, t0, t1)); return { frame: frameF1(R, E), change: matchF1(releases(ref), releases(ev)), cover: mean(E) } }
+  // the share of the releases of `ev` (changes and lifts) off the beat: no beat or half beat within 60 ms of the onset before them
+  const onsT = notes.map(n => n.time)
+  const offShare = ev => {
+    if (!beats) return null
+    const rel = releases(ev); let off = 0, n = 0
+    for (const t of rel) {
+      let lo = 0, hi = onsT.length; while (lo < hi) { const m = (lo + hi) >> 1; onsT[m] <= t ? lo = m + 1 : hi = m }
+      if (!lo || t - onsT[lo - 1] > 0.3) continue
+      const o = onsT[lo - 1]; n++
+      if (!beats.some(b => b.strength >= 0.5 && Math.abs(b.time - o) <= 0.06)) off++
+    }
+    return n ? off / n : null
+  }
+  const score = ev => { const E = closeGaps(framesOf(ev, t0, t1)); return { frame: frameF1(R, E), change: matchF1(releases(ref), releases(ev)), cover: mean(E), off: offShare(ev) } }
   rows.push({
     file: f, source: /^maestro/.test(f) ? 'maestro' : 'piano-midi.de', notes: notes.length, ms: r.stats.ms,
-    truthCover: mean(R), truthChanges: releases(ref).length,
+    truthCover: mean(R), truthChanges: releases(ref).length, truthOff: offShare(ref),
     auto: score(r.events), none: score([]), held: score([{ time: 0, value: 127 }]), bass: score(bassChange(notes, t1)),
   })
 }
 
 const summary = src => {
   const rs = rows.filter(r => !src || r.source === src)
-  const m = k => ({ frame: mean(rs.map(r => r[k].frame.f)), macro: mean(rs.map(r => r[k].frame.macro)), change: mean(rs.map(r => r[k].change.f)), changeP: mean(rs.map(r => r[k].change.p)), changeR: mean(rs.map(r => r[k].change.r)), cover: mean(rs.map(r => r[k].cover)) })
-  return { files: rs.length, truthCover: mean(rs.map(r => r.truthCover)), auto: m('auto'), none: m('none'), held: m('held'), bass: m('bass'), ms: mean(rs.map(r => r.ms)) }
+  const m = k => ({ frame: mean(rs.map(r => r[k].frame.f)), macro: mean(rs.map(r => r[k].frame.macro)), change: mean(rs.map(r => r[k].change.f)), changeP: mean(rs.map(r => r[k].change.p)), changeR: mean(rs.map(r => r[k].change.r)), cover: mean(rs.map(r => r[k].cover)), off: (a => a.length ? mean(a) : NaN)(rs.map(r => r[k].off).filter(x => x != null)) })
+  const meanOrNaN = a => a.length ? mean(a) : NaN
+  return { files: rs.length, truthCover: mean(rs.map(r => r.truthCover)), truthOff: meanOrNaN(rs.map(r => r.truthOff).filter(x => x != null)), auto: m('auto'), none: m('none'), held: m('held'), bass: m('bass'), ms: mean(rs.map(r => r.ms)) }
 }
-const pct = x => (100 * x).toFixed(1).padStart(5)
+const pct = x => Number.isFinite(x) ? (100 * x).toFixed(1).padStart(5) : '    -'
 if (process.argv.includes('--rows')) for (const r of rows) console.log(r.file.padEnd(44), 'frame', pct(r.auto.frame.f), 'macro', pct(r.auto.frame.macro), 'P', pct(r.auto.frame.p), 'R', pct(r.auto.frame.r), ' change', pct(r.auto.change.f), ' cover', pct(r.auto.cover), '/', pct(r.truthCover), ' bass', pct(r.bass.frame.f), ' ', r.ms, 'ms')
 for (const src of [null, 'piano-midi.de', 'maestro']) {
   const S = summary(src)
-  console.log(`${(src || 'all').padEnd(14)} ${String(S.files).padStart(3)} files  truth pedalled ${pct(S.truthCover)}%`)
-  for (const k of ['auto', 'bass', 'held', 'none']) console.log(`   ${k.padEnd(6)} frame F1 ${pct(S[k].frame)}  macro F1 ${pct(S[k].macro)}  change F1 ${pct(S[k].change)} (P ${pct(S[k].changeP)} R ${pct(S[k].changeR)})  pedalled ${pct(S[k].cover)}%`)
+  console.log(`${(src || 'all').padEnd(14)} ${String(S.files).padStart(3)} files  truth pedalled ${pct(S.truthCover)}%, off the beat ${pct(S.truthOff)}%`)
+  for (const k of ['auto', 'bass', 'held', 'none']) console.log(`   ${k.padEnd(6)} frame F1 ${pct(S[k].frame)}  macro F1 ${pct(S[k].macro)}  change F1 ${pct(S[k].change)} (P ${pct(S[k].changeP)} R ${pct(S[k].changeR)})  pedalled ${pct(S[k].cover)}%  off the beat ${pct(S[k].off)}%`)
   if (!src) console.log(`   ${S.ms.toFixed(0)} ms a file on average`)
 }
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify({ style, opts, rows, summary: { all: summary(null), pianoMidi: summary('piano-midi.de'), maestro: summary('maestro') } }, null, 1))
