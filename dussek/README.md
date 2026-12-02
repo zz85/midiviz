@@ -24,7 +24,7 @@ C ABI here doesn't drive them.
 
 The page plays it through `soundfont-engine/src/backends/dussek.js` (`DussekBackend`,
 `loadSoundFont('dussek:<id>')`), so #032, #045 (#049, #050, #054), #030 and the video export
-list it as a sound, and #022 as a synth (`dussek_piano.js`, `?dussek=<id>`).
+list it as a sound (each grand and upright, two harpsichords and the clavichord: `DUSSEK_SOUNDS` in the backend), and #022 as a synth (`dussek_piano.js`, `?dussek=<id>`). On #032 and #045 the studio (`?studio=1`) has two Dussek sections under Sound, from `pianist/sound-params.js`: its live parameters, and its microphones and tuning, each kept in the address bar as `dk...`.
 
 ## The changes to the engine
 
@@ -106,7 +106,8 @@ node dussek/test/render.mjs grand_a                   # load time, real-time loa
 node dussek/test/compare.mjs /tmp/dussek-grand_a.f32 /tmp/dussek-native.f32   # PASS under -60 dB
 CHROME=<chromium> node dussek/test/browser.mjs        # #059: keys, pedal, a song, the harpsichord, a retune
 CHROME=<chromium> node dussek/test/offthread.mjs      # a build doesn't stall the audio clock or the sounding chord
-CHROME=<chromium> node dussek/test/integration.mjs    # the sound on #032
+CHROME=<chromium> node dussek/test/integration.mjs    # the sound on #030 and #032
+CHROME=<chromium> node dussek/test/pianist-studio.mjs # #032: Grand B from the address bar, the studio's parameters and microphones
 CHROME=<chromium> node dussek/test/export.mjs         # the video export's audio with Grand A
 ```
 

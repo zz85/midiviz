@@ -255,7 +255,7 @@
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
     import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend, DussekBackend } from './soundfont-engine/src/index.js'
+    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend, DussekBackend, DUSSEK_SOUNDS } from './soundfont-engine/src/index.js'
     import { midiToSchedule } from './notation3d/midi-score.js'
     import { applyAutoPedal, beatsFromMidi } from './pedal/auto-pedal.js'
     import { exportVideo, exportSupported, defaultBitrate } from './notation3d/video-export.js'
@@ -938,9 +938,7 @@
       ['soundfonts/FluidR3.sf3', 'FluidR3 GM'],
       ['physical-piano', 'Physical model (#056, no download)'],
       ['modal-piano', 'Modal Steinway (#057, 150 kB)'],
-      ['dussek:grand_a', 'Dussek Grand A (#059, 0.7 MB + 1.6 MB engine)'],
-      ['dussek:grand_d', 'Dussek Grand D (#059)'],
-      ['dussek:upright_d', 'Dussek Upright D (#059)'],   // (#059: Dussek's engine in WebAssembly, dussek/)
+      ...DUSSEK_SOUNDS,   // (#059: Dussek's engine in WebAssembly, dussek/)
     ]
     const STACK = ['soundfonts/Creative(emu10k1)8MBGMSFX.sf2', 'soundfonts/Motif_ES6_Concert_Piano.sf2']
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))

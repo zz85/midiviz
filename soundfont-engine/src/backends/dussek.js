@@ -27,6 +27,19 @@ const filesCache = new Map();     // id -> Promise<[json, data]>
 
 const base = new URL('../../../dussek/', import.meta.url);
 
+/**
+ * The Dussek instruments a page's Sound menu lists, as [value, label]: every grand and upright, the
+ * harpsichords B and E and the clavichord (dussek/instruments/index.json has the rest). The
+ * engine is 1.6 MB once; each instrument 0.7-1.1 MB.
+ */
+export const DUSSEK_SOUNDS = [
+  ...'ABCDEFGHI'.split('').map(l => [`dussek:grand_${l.toLowerCase()}`, `Dussek Grand ${l} (#059)`]),
+  ...'ABCD'.split('').map(l => [`dussek:upright_${l.toLowerCase()}`, `Dussek Upright ${l} (#059)`]),
+  ['dussek:flemish', 'Dussek Harpsichord B (#059, three registers)'],
+  ['dussek:harpsichord_e', 'Dussek Harpsichord E (#059)'],
+  ['dussek:clavichord', 'Dussek Clavichord (#059)'],
+];
+
 export function dussekInstrumentId(path) {
   if (path === 'dussek' || path == null) return 'grand_a';
   const m = /^dussek:([a-z0-9_]+)$/.exec(String(path));
@@ -123,7 +136,10 @@ export class DussekBackend extends BaseBackend {
     try {
       const [json, data] = await dussekFiles(id);
       if (!this._node) return;   // disposed while it fetched
-      const m = await this._build('load', json, data);
+      this._loading = (this._loading || 0) + 1;
+      const tuned = this._tuning;
+      let m;
+      try { m = await this._build('load', json, data); } finally { this._loading--; }
       if (!m) return;
       this.instrument = id;
       this.loadMs = (this._worker ? this.buildMs || 0 : 0) + m.ms;   // (the worker's build, then the worklet's restore)
@@ -132,6 +148,7 @@ export class DussekBackend extends BaseBackend {
       this.ready = true;
       this.emit('loaded', { path });
       this._flushPending();
+      if (this._tuning !== tuned) this.setTuning(this._tuning);   // (changed while it built)
     } catch (e) {
       this.emit('error', { path, error: e });
       throw e;
@@ -183,7 +200,8 @@ export class DussekBackend extends BaseBackend {
   /** A new tuning (midi2wav's --tuning text): a new engine takes over the sounding strings. */
   async setTuning(tuning) {
     this._tuning = tuning || '';
-    if (!this._node || !this.instrument) return;
+    // (no instrument yet, or one loading: the load's build takes the tuning)
+    if (!this._node || !this.instrument || this._loading) return;
     const [json, data] = await dussekFiles(this.instrument);
     await this._build('tuning', json, data);
   }
