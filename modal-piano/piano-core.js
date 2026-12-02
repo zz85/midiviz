@@ -36,7 +36,17 @@ export class PianoModel {
     this.notes = data.notes.slice().sort((a, b) => a.midi - b.midi);
     this.voices = [];
     this.sustain = false;
-    this.params = { volume: 0.5, brightness: 0, attackNoise: 1, unison: 1, useVelLaw: 'lowext', riseScale: 1 };
+    this.params = { volume: 0.5, brightness: 0, attackNoise: 1, unison: 1, useVelLaw: 'lowext', riseScale: 1,
+      // treble attack [C]: fitted rise times bottom out at 0.3 ms, so a treble note's first 2 ms were
+      // 2-5 dB over the next 28 (the Steinway B's are 4-12 dB under): a ping. A floor on each
+      // partial's rise, 0 at C3 to `riseFloor` ms from C5 up
+      riseFloor: 4,
+      // the treble's wooden thud [C]: below 500 Hz the fit holds nothing after 3 ms from G5 up
+      // (30-60 dB under the samples); a low noise burst, 35 ms, dB re the fundamental's attack
+      thud: 1, thudDb: 0,
+      // the top octave's fitted knock [C]: +16-33 dB over the samples at 4-16 kHz, +17-21 below
+      // 500 Hz, against its 2-3 partials; cut from C7 up
+      topKnock: 1 };
   }
 
   setParams(p) { Object.assign(this.params, p); }
@@ -171,6 +181,8 @@ export class PianoModel {
       h = (h ^ (h >> 7)) * 2654435761;
       return (((h >>> 9) % 6283) / 1000) - Math.PI;   // deterministic per (note, k)
     };
+    const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+    const riseFloorMs = (this.params.riseFloor || 0) * ramp(midi, 48, 72);
     const parts = [];
     for (let k = 1; k <= 72; k++) {
       const a = byKA.get(k), b = byKB.get(k);
@@ -187,7 +199,7 @@ export class PianoModel {
       if (a0 < -90) continue;
       const [phM, rtM] = attByK.get(k) || [null, null];
       const ph = (phM ?? hashPh(k)) + Math.PI / 2;     // synth outputs sin; measured phase is cos-referenced
-      const rtMs = (rtM ?? Math.min(10, 1 + 0.15 * k)) * this.params.riseScale;  // fallback: rise grows with partial index
+      const rtMs = Math.max(riseFloorMs, (rtM ?? Math.min(10, 1 + 0.15 * k)) * this.params.riseScale);  // fallback: rise grows with partial index
       const base = {
         amp: Math.pow(10, a0 / 20),
         g1: RATE(dA.d1 + (dB_.d1 - dA.d1) * t, fs),
@@ -215,7 +227,13 @@ export class PianoModel {
     const dRel = (nA.dRel ?? 70) + ((nB.dRel ?? 70) - (nA.dRel ?? 70)) * t;
     // attack noise ("thump"): fitted band gains, exp decay ~22 ms [F]
     const thA = this.velThump(nA, vel), thB = this.velThump(nB, vel);
-    const thump = thA && thB ? thA.map((g, i) => g + (thB[i] - g) * t) : (thA || thB);
+    let thump = thA && thB ? thA.map((g, i) => g + (thB[i] - g) * t) : (thA || thB);
+    // top octave: the fitted knock's high bands down 36 dB, its low ones 12 [C]
+    const top = (this.params.topKnock || 0) * ramp(midi, 93, 96);
+    if (thump && top > 0) thump = thump.map((g, i) => g - top * (i >= 3 ? 36 : i <= 1 ? 12 : 4));
+    // the treble's thud, G4..A6, fading out where the fit has a knock of its own (D6 up) [C]
+    const thudW = (this.params.thud || 0) * ramp(midi, 67, 79) * (1 - ramp(midi, 84, 88));
+    const fundAmp = parts.length ? parts[0].amp : 0;
     const n = parts.length;
     const v = {
       midi, n, age: 0, released: false,
@@ -230,6 +248,10 @@ export class PianoModel {
             bp: THUMP_BANDS.map(([fc, q]) => new BP(fs, fc, q)),
             g: Math.exp(-1 / (0.022 * fs)), env: 1, rise: 0, gr: Math.exp(-1 / (0.002 * fs)),
             n: Math.floor(0.12 * fs) }
+        : null,
+      thud: thudW > 0 && fundAmp > 0
+        ? { amp: thudW * fundAmp * Math.pow(10, this.params.thudDb / 20), bp: [new BP(fs, 110, 0.8), new BP(fs, 320, 0.9)], lp: 0, lp2: 0, lpC: Math.exp(-2 * Math.PI * 600 / fs),
+            g: Math.exp(-1 / (0.035 * fs)), env: 1, rise: 0, gr: Math.exp(-1 / (0.0015 * fs)), n: Math.floor(0.12 * fs) }
         : null,
     };
     for (let i = 0; i < n; i++) {
@@ -300,6 +322,18 @@ export class PianoModel {
           let y = 0;
           for (let b = 0; b < th.bp.length; b++) y += th.amp[b] * th.bp[b].tick(w);
           out[s] += y * vol;
+        }
+      }
+      if (v.thud && v.age < v.thud.n) {
+        const th = v.thud;
+        for (let s = 0; s < nFrames && v.age + s < th.n; s++) {
+          th.rise = 1 - (1 - th.rise) * th.gr;
+          const w = (Math.random() * 2 - 1) * th.env * th.rise;
+          th.env *= th.g;
+          // two one-pole low-passes at 600 Hz: the band-passes' skirts alone leaked to 8 kHz
+          th.lp += (1 - th.lpC) * (th.bp[0].tick(w) + 0.7 * th.bp[1].tick(w) - th.lp);
+          th.lp2 += (1 - th.lpC) * (th.lp - th.lp2);
+          out[s] += th.amp * 2 * th.lp2 * vol;
         }
       }
       v.age += nFrames;

@@ -142,3 +142,20 @@ Level match of the listening renders: within 0.1–2.2 dB per note class.
 - **Sympathetic resonance / duplex**: not implemented — held notes don't excite others.
 - **Soundboard/mic model**: baked into the fitted partial amps (dry single mic).
 - Una corda, half-pedal, repedaling bounce: not implemented (see #056, which has all three).
+
+## Treble attack (2 Dec 2026)
+
+Against the Steinway B (VCSL) samples at v96, the treble twanged from three causes, each now a
+parameter [C]:
+
+- `riseFloor` (4): every treble partial started at full strength (fitted rises down to 0.3 ms),
+  so a note's first 2 ms stood 2–5 dB over the next 28. A floor on each partial's rise, 0 at C3
+  to 4 ms from C5 up, puts them 2–6 dB under (the samples: mostly 4–12 dB under).
+- `thud` (1), `thudDb` (0): G4–C6 held nothing under 500 Hz after 3 ms (30–60 dB under the
+  samples). A low noise burst (100–300 Hz band-passes under two 600 Hz low-passes, 35 ms) at the
+  fundamental's attack level brings the first 30 ms there to −14…+6 dB; it fades out at D6.
+- `topKnock` (1): the fitted knock of C7 up was 16–33 dB too strong at 4–16 kHz; its high bands
+  are cut 36 dB, its low ones 12.
+
+Still off: from E7 up the data has 2–3 partials a note, 8–16 kHz 10–14 dB strong and the notes
+18 dB quiet.

@@ -70,6 +70,7 @@ export const DEFAULTS = {
   softness: 0.4,         // how much the felt softens for a light blow: the stiffness is scaled by (velocity/127)^softness (0 = the calibrated felt at every velocity)
   wander: 2.0,           // slow random wander of each string's pitch (+-0.5 cent) and level (+-1 dB): it broadens the partials into the floor the samples have between them (70-85 dB under the strongest; pure resonators 105-150, which rings metallic)
   inharmonicity: 1.0,    // multiplies the measured B of every key
+  partialLoss: 0.03,     // each partial's extra decay rate above the first, as a fraction of the fundamental's per partial: 0.03 fits the Steinway B (its partials to k=35 decay within a few dB/s of the model's); the Full Grand's 0.15 killed the 2-5 kHz content in 300 ms, which plucked
 }
 
 // Felt stiffness K per key (N/m^p), from tools/calibrate.mjs: the hammer of each
@@ -213,7 +214,7 @@ export class KeyVoice {
       // first. The Full Grand's partials 2-8 decay 1-3 times as fast as its fundamental
       // in every register (tools/decay.mjs); a term in f^2 (Valette) killed a C6's
       // upper partials in 50 ms, which plucked
-      const sigF = sp.sigma1 * (k - 1) * (params.partialLoss ?? 0.15)
+      const sigF = sp.sigma1 * (k - 1) * (params.partialLoss ?? DEFAULTS.partialLoss)
       for (let u = 0; u < U; u++) {
         const r = u * nPart + (k - 1), s = sets[u]
         const om = TWO_PI * fk * Math.pow(2, s.cents / 1200)
@@ -660,7 +661,11 @@ export class PianoModel {
     // a larger part of the sound in the treble, where the strings are weak
     const chGain = this.volume[v.channel] * this.expression[v.channel]
     const a = Math.pow(vel / 127, 2) * 1.2 * this.params.noise * (1 + 1.5 * clamp01((key - 60) / 48)) * chGain
-    if (a > 0) this.bursts.push({ amp: a * v.sp.T * 0.004, lp: 0, lpC: Math.exp(-TWO_PI * (250 + 4 * vel) * (1 + 3 * clamp01((key - 48) / 60)) / this.sr), decay: Math.exp(-1 / (0.0035 * this.sr)), left: Math.round(0.02 * this.sr), gL: v.gL * v.level, gR: v.gR * v.level })
+    // Two low-pass stages (12 dB an octave; one stage left 8-16 kHz 24 dB over the sample's in
+    // the first 10 ms at C2), a 1.5 ms rise (a knock, not a click), and the key's level only
+    // where it lowers it: the fitted level lifts the bass strings 15 dB, and lifted the knock with them.
+    const kg = Math.min(1, v.level)
+    if (a > 0) this.bursts.push({ amp: a * v.sp.T * 0.004, lp: 0, lp2: 0, lpC: Math.exp(-TWO_PI * (250 + 4 * vel) * (1 + 3 * clamp01((key - 48) / 60)) / this.sr), decay: Math.exp(-1 / (0.0035 * this.sr)), rise: 0, riseC: Math.exp(-1 / (0.0015 * this.sr)), left: Math.round(0.025 * this.sr), gL: v.gL * kg, gR: v.gR * kg })
   }
 
   noteOff(channel, key) {
@@ -814,6 +819,13 @@ export class PianoModel {
             b.amp *= b.decay
             bL[i] += b.gL * s; bR[i] += b.gR * s
           }
+        } else if (b.lp2 !== undefined) for (let i = 0; i < m; i++) {
+          b.lp += (1 - b.lpC) * ((rnd() * 2 - 1) - b.lp)
+          b.lp2 += (1 - b.lpC) * (b.lp - b.lp2)
+          b.rise = 1 - (1 - b.rise) * b.riseC
+          const s = b.amp * b.rise * b.lp2 * 1.6   // (the second stage's loss in level, made up)
+          b.amp *= b.decay
+          bL[i] += b.gL * s; bR[i] += b.gR * s
         } else for (let i = 0; i < m; i++) {
           b.lp += (1 - b.lpC) * ((rnd() * 2 - 1) - b.lp)
           const s = b.amp * b.lp

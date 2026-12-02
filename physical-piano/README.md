@@ -43,9 +43,9 @@ frequencies of a stiff string, f_k = k f_1 sqrt((1 + B k^2) / (1 + B)) with the 
 pitch as a tuner sets it. B rises 0.034 decades a semitone from 10^-3.46 at C4 on the plain
 wire (Fletcher 1964) and rises again going down the wrapped bass (Conklin 1996). Partials run
 to 18 kHz, at most 96 in the bass and 48 in the treble. Each partial's decay is the fundamental's
-rate (T60 14 s at A0, 4.5 s at C4, 0.45 s at C8) plus 0.15 of it for each partial above the first,
-fitted to the Full Grand's partial decays (`tools/decay.mjs`: its partials 2-8 decay 1-3 times as fast
-as the fundamental in every register). The first version used Valette's f^2 term, which killed a C6's
+rate (T60 14 s at A0, 4.5 s at C4, 0.45 s at C8) plus 0.03 of it for each partial above the first
+(`partialLoss`), fitted to the Steinway B's partial decays up to k=35 (`tools/decay.mjs`); the Full
+Grand's 0.15 killed the bass's 2-5 kHz in 300 ms, which twanged. The first version used Valette's f^2 term, which killed a C6's
 upper partials in 50 ms and made the model pluck like a guitar; the fix is in the tests. The three unison strings of a
 treble key are detuned about a cent and damped at three rates, so the prompt sound (the first
 half second) decays faster than the aftersound, as Weinreich's coupled strings do; a wrapped bass
@@ -53,7 +53,8 @@ string has its vertical and horizontal polarizations, 0.15 Hz apart. Tuning foll
 stretch, -22 cents at A0 and +40 at C8.
 
 **Release.** The damper's hiss at release is 30 dB under the string as it sounds then (a fixed
-level was as loud as a pp note, and scratched); the hammer's knock is a short filtered burst.
+level was as loud as a pp note, and scratched); the hammer's knock is a short burst through two low-pass stages, rising over 1.5 ms, never lifted by
+the key's level.
 
 **Line broadening.** A recorded partial isn't a line: the Full Grand's are 3-6 Hz wide, and between
 partials the samples hold a floor 57-90 dB under the strongest, the whole note long, scaling with
