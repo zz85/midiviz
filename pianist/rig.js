@@ -1168,7 +1168,7 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     const slow = state.gazeMode === 'horizon'
     glanceW += (w - glanceW) * (1 - Math.exp(-dt * (slow ? 1.6 : 6)))
     // (and a gesture's closed eyes: the head thrown back, gestures.js)
-    state.lidDrop += (Math.max(inner * 0.8, state.gxLid || 0) - state.lidDrop) * (1 - Math.exp(-dt * (state.gxLid > state.lidDrop ? 5 : 3)))
+    state.lidDrop += (Math.max(inner * 0.8, state.gxLid || 0, state.lidExtra || 0) - state.lidDrop) * (1 - Math.exp(-dt * (Math.max(state.gxLid || 0, state.lidExtra || 0) > state.lidDrop ? 5 : 3)))
     look.copy(handsAt).lerp(glanceP, glanceW)
     // (hands going to the lap: her eyes lower partway toward them)
     if (state.lap > 0) look.lerp(_d1.set(0, 70, 22), (restMode() === 'sides' ? 0.25 : 0.5) * state.lap)
@@ -1209,7 +1209,9 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
       const i = list[k]
       base(i, tmpQ)
       // (with the gestures' own turn of the head: gestures.js)
-      _q.setFromEuler(new THREE.Euler((state.headPitch - state.exNod + state.gxPitch) * fr[k], (state.headYaw + state.gxYaw) * fr[k], (state.exRoll + state.gxRoll) * fr[k], 'YXZ'))
+      // (and a page's own, state.headExtra { pitch, yaw, roll }: #060's parodies)
+      const hx = state.headExtra
+      _q.setFromEuler(new THREE.Euler((state.headPitch - state.exNod + state.gxPitch + (hx?.pitch || 0)) * fr[k], (state.headYaw + state.gxYaw + (hx?.yaw || 0)) * fr[k], (state.exRoll + state.gxRoll + (hx?.roll || 0)) * fr[k], 'YXZ'))
       // rotate about world axes through the body frame
       tmpQ.premultiply(_q)
       setQ(i, tmpQ)

@@ -35,3 +35,44 @@ shapes gives the numbers for `GESTURE_SHAPE`.
 
 ![float in #058](img/058-float.png)
 ![head shake in #058](img/058-shake.png)
+
+## Measured: the Yes and No pianists of a parody video
+
+"Types of Pianists, Which One Are You" (a YouTube Short, 1080x1920 at 30 fps),
+its Yes section 34.6-38.5 s and No section 38.75-42.3 s, frame by frame:
+MediaPipe's pose landmarker (nose, eyes, ears) on every frame, and its face
+landmarker on a crop round the head where it finds the face (he is nearly in
+profile, so it loses him at the far end of each turn). The music's onsets
+from the soundtrack (spectral flux). Exaggerated, as a parody, but the timing
+holds.
+
+![Yes and No, measured](img/parody-yes-no.png)
+
+| | Yes (nod) | No (shake) |
+|---|---|---|
+| Size | 24° peak to peak (16-28°), from the ear-to-nose line | 26° peak to peak (15-31°): from about 35° to 62° off facing the camera |
+| Rate | one nod a beat: 0.57 s (0.53-0.63), the beat 0.59 s | a full side-to-side every 0.85 s, one swing a beat (the beat about 0.41 s) |
+| Timing | lowest 30 ms before the onset (median of 7; -110 to +50 ms) | the far ends of the swings fall near onsets |
+| Shape | down 250 ms, up 300 ms: smooth, a brief hold at each end | smooth, nearly sinusoidal; the last two swings smaller (28°, 20°, 15°) |
+| Other | shoulders move a quarter as far as the nose; no turn (yaw steady, 58 ± 3°) | the head tilts a little with it; no nod (pitch within ±5°) |
+
+The body tracker's yaw (from where the nose stands out between the ears) was
+scaled to the face tracker's on the 54 frames it found the face (median
+difference 3.2°). From these: `GESTURE_SHAPE.beatNod` takes the whole beat,
+down over 45 % of it to its lowest 30 ms early (`down`, `early`), and
+`shake` swings 13° each way. The concert sizes stay smaller than the parody's
+(a beat nod of 2.5°).
+
+## #060 Types of Pianists
+
+[#060](../../060_parody.html) plays a short snippet (2 bars of a piece by
+default) again and again, a different type each time, captioned as the
+videos are: Suffering, Electrocuted, Mummified, Hunched, Possessed, Sleepy,
+Blind-as-a-bat, Yes, No, Jazzifying, Sniffing, The stare
+(`pianist/parodies.js`). Yes and No use the measurements above, locked to the
+snippet's beat; the others are made up. Two of the video's types, named after
+mental illnesses, are left out. Her jaw opens for Suffering (the `jaw`
+bone, about its -x axis), and she looks into the camera for Jazzifying and
+The stare.
+
+![the types](img/060-types.png)

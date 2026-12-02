@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Experiment #060 - Types of Pianists</title>
+  <!--
+    Experiment #060 - Types of Pianists. A parody: #032's pianist plays the
+    same short snippet again and again, a different type of pianist each time
+    (suffering, electrocuted, mummified, hunched, possessed, sleepy, blind as a
+    bat, yes, no, jazzifying, sniffing, the stare), captioned, after the
+    "Types of pianists" videos. The types are in pianist/parodies.js; Yes and
+    No use the nod and shake measured from one such video
+    (pianist/research/02_gestures.md).
+  -->
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    } }
+  </script>
+  <script src="tonejs-midi.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #e8e2d8; font: 12px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif }
+    #stage { position: fixed; left: 0; top: 0; right: 300px; bottom: 0; display: flex; align-items: center; justify-content: center }
+    #view { position: relative; width: 100%; height: 100%; overflow: hidden }
+    body.portrait #view { height: 100%; width: auto; aspect-ratio: 9 / 16 }
+    #view canvas { display: block; width: 100%; height: 100% }
+    #fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .18s }
+    #caption { position: absolute; left: 0; right: 0; bottom: 14%; text-align: center; color: #fff; font: 800 clamp(22px, 5vh, 54px)/1.05 "Helvetica Neue", Arial, sans-serif; letter-spacing: .02em; text-shadow: 0 2px 6px #000, 0 0 2px #000; text-transform: uppercase; transition: opacity .25s }
+    #caption small { display: block; text-transform: none; font-weight: 600; font-size: .72em; letter-spacing: 0 }
+    #panel { position: fixed; top: 0; right: 0; width: 300px; bottom: 0; overflow-y: auto; background: #15120f; border-left: 1px solid #2b2620; padding: 10px 12px 30px; box-sizing: border-box }
+    h1 { font-size: 14px; margin: 0 0 2px } h1 a { color: #b9a98c; text-decoration: none; font-weight: normal; font-size: 12px }
+    .sub { color: #998e7c; margin-bottom: 8px }
+    .sect { margin: 12px 0 5px; color: #c9b79a; font-weight: 600; text-transform: uppercase; font-size: 10.5px; letter-spacing: .06em }
+    .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap }
+    .row label { color: #bfb4a2 }
+    select, button, input[type=number] { background: #262119; color: #eee; border: 1px solid #3c352b; border-radius: 4px; padding: 3px 6px; font: inherit }
+    input[type=number] { width: 52px }
+    button { cursor: pointer } button:hover { background: #332c22 } button.on { background: #6b5531; border-color: #9c7f4e }
+    #types button { width: calc(50% - 3px); text-align: left }
+    #status { position: fixed; left: 12px; top: 10px; color: #d9c9a8; background: rgba(0,0,0,.5); padding: 4px 8px; border-radius: 4px; z-index: 5 }
+    #status:empty { display: none }
+    .note { color: #8f8471; font-size: 11px; margin: 3px 0 }
+    body.shot #panel, body.shot #status { display: none } body.shot #stage { right: 0 }
+  </style>
+</head>
+<body>
+  <div id="stage"><div id="view"><div id="caption"></div><div id="fade"></div></div></div>
+  <div id="status">Loading…</div>
+  <div id="panel">
+    <h1>#060 Types of Pianists <a href="README.md">← all experiments</a></h1>
+    <div class="sub">The same few bars, a different pianist each time. A parody, after the "Types of pianists" videos.</div>
+    <div class="row"><button id="play" style="min-width:70px">▶ Play</button><label><input type="checkbox" id="cycle" checked> Next type each time</label><label><input type="checkbox" id="sound" checked> Sound</label></div>
+    <div class="sect">Types</div>
+    <div class="row" id="types"></div>
+    <div class="sect">The snippet</div>
+    <div class="row"><select id="piece" style="flex:1"></select></div>
+    <div class="row"><label>From bar</label><input type="number" id="bar" min="1" value="1"><label>bars</label><input type="number" id="bars" min="1" max="8" value="2"></div>
+    <div class="note" id="snipV"></div>
+    <div class="sect">Picture</div>
+    <div class="row"><label><input type="checkbox" id="portrait"> 9:16, as a Short</label><label><input type="checkbox" id="captions" checked> Captions</label></div>
+    <div class="row"><select id="cam"><option value="side" selected>From the keyboard's end</option><option value="front">From the front</option><option value="face">Close on her face</option></select></div>
+    <div class="note">Yes and No are measured from a parody video: a nod a beat, 12° each way, lowest 30 ms before the onset; a shake swinging once a beat, 13° each way. The rest are made up.</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three'
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+    import { SoundFontEngine } from './soundfont-engine/src/index.js'
+    import { midiToSchedule } from './notation3d/midi-score.js'
+    import { applyAutoPedal, beatsFromMidi } from './pedal/auto-pedal.js'
+    import { assignHands, DEFAULT_HAND_MODE } from './fingering/hands.js'
+    import { buildGrandPiano, LOW, HIGH } from './concertstage/concert-grand.js'
+    import { loadCharacter } from './pianist/character.js'
+    import { createRig } from './pianist/rig.js'
+    import { createDress } from './pianist/dress.js'
+    import { createMeshHair } from './pianist/hair-mesh.js'
+    import { createShoes } from './pianist/shoes.js'
+    import { createLook } from './pianist/look.js'
+    import { fingeringHandSize } from './pianist/hand-size.js'
+    import { PARODIES, PARODY_ORDER } from './pianist/parodies.js'
+
+    const $ = id => document.getElementById(id)
+    const params = new URLSearchParams(location.search)
+    const SHOT = params.has('shot')
+    if (SHOT) document.body.classList.add('shot')
+    const setStatus = m => { $('status').textContent = m || '' }
+
+    // ── Scene: a pale room, as the videos are filmed, and the grand ───────
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT })
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.toneMapping = THREE.AgXToneMapping
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    $('view').prepend(renderer.domElement)
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0xc9ced2)
+    const camera = new THREE.PerspectiveCamera(32, 1, 2, 6000)
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enableDamping = true; controls.dampingFactor = 0.08
+    function resize() { const r = $('view').getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix() }
+    addEventListener('resize', resize)
+    const piano = buildGrandPiano({ mirror: false })
+    scene.add(piano.root); piano.setFinish('ebony'); piano.setLid('full')
+    piano.bench.position.z = 47
+    piano.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
+    const SEAT_Y = 55.4
+    // panelled walls behind her and to her left, a wooden floor
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xc4cacd, roughness: 0.9 })
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(1400, 600), wallMat); wall.position.set(0, 300, 260); wall.rotation.y = Math.PI; wall.receiveShadow = true; scene.add(wall)
+    const wall2 = new THREE.Mesh(new THREE.PlaneGeometry(1400, 600), wallMat); wall2.position.set(260, 300, 0); wall2.rotation.y = -Math.PI / 2; wall2.receiveShadow = true; scene.add(wall2)
+    const trim = new THREE.MeshStandardMaterial({ color: 0xd6dbde, roughness: 0.8 })
+    for (const [x, z, ry] of [[-140, 259, Math.PI], [40, 259, Math.PI], [259, -60, -Math.PI / 2], [259, 120, -Math.PI / 2]]) {
+      const f = new THREE.Group(); f.position.set(x, 0, z); f.rotation.y = ry
+      for (const [w, h, px, py] of [[140, 3, 0, 260], [140, 3, 0, 80], [3, 180, -70, 170], [3, 180, 70, 170]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 2), trim); m.position.set(px, py, 0); f.add(m) }
+      scene.add(f)
+    }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ color: 0x5a4130, roughness: 0.55 }))
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor)
+    scene.add(new THREE.HemisphereLight(0xf2f4f6, 0x5a4a3c, 1.4))
+    const key = new THREE.DirectionalLight(0xfff6ec, 2.2); key.position.set(-300, 420, -260); key.castShadow = true
+    Object.assign(key.shadow.camera, { left: -250, right: 250, top: 250, bottom: -250, near: 50, far: 1400 }); key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0003; key.shadow.normalBias = 0.05
+    scene.add(key)
+    const fill = new THREE.DirectionalLight(0xeef2ff, 0.7); fill.position.set(-200, 200, 300); scene.add(fill)
+
+    // ── The pianist ───────────────────────────────────────────────────────
+    setStatus('Loading the pianist…')
+    const ch = await loadCharacter(new URL('./pianist/assets/', import.meta.url).href)
+    scene.add(ch.group)
+    const rig = createRig(ch, { seat: new THREE.Vector3(0, SEAT_Y + 8.6, 44) })
+    rig.state.gazeMode = 'hands'; rig.setGestures({ style: 'still' })
+    rig.update(0, 1 / 60); ch.group.updateMatrixWorld(true)
+    const look = createLook(ch)
+    const dress = createDress(ch, rig, { seatY: SEAT_Y, bench: piano.bench, length: 'midi', skirt: 'fitted', color: '#141418' })
+    scene.add(dress.object); rig.state.restCover = dress.object
+    const shoes = createShoes(ch, {}); scene.add(shoes.object)
+    const hair = await createMeshHair(ch, params.get('hair') || 'ponytail01', { color: '#6b4a2e' })
+    scene.add(hair.object); hair.simulate = params.get('hairsim') !== '0'; hair.settle?.(1)
+    const wardrobe = dt => { ch.update?.(dt); hair.update(dt); dress.update(dt); shoes.update?.(dt); look.update() }
+    // the jaw (not posed by the rig): opened about its own -x axis (?jawaxis, ?jawgain to try others)
+    const jaw = ch.skeleton.bones.find(b => b.name === 'jaw'), jawRest = jaw?.quaternion.clone(), _q = new THREE.Quaternion(), X = new THREE.Vector3(...({ x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], nx: [-1, 0, 0], ny: [0, -1, 0], nz: [0, 0, -1] }[params.get('jawaxis')] || [-1, 0, 0])), JAW = +(params.get('jawgain') || 0.6)
+
+    // ── Sound ─────────────────────────────────────────────────────────────
+    const engine = new SoundFontEngine({ backend: 'modal-piano' })
+    let soundReady = false, soundLoading = null
+    const unlock = () => { soundLoading ??= engine.loadSoundFont('modal-piano').then(() => { soundReady = true }).catch(e => console.warn('sound', e)); engine.resume?.(); engine.audioContext?.resume?.() }
+
+    // ── The piece and the snippet ─────────────────────────────────────────
+    for (const [f, l] of [['Prelude1.mid', 'Bach: Prelude in C (WTC I)'], ['midis/chpn_op10_e12.mid', 'Chopin: Revolutionary Etude'], ['midis/liz_rhap02.mid', 'Liszt: Hungarian Rhapsody No. 2'], ['midis/deb_arabesque_1.mid', 'Debussy: Arabesque No. 1'], ['entertainer.mid', 'Joplin: The Entertainer'], ['minute_waltz.mid', 'Chopin: Minute Waltz']]) $('piece').append(new Option(l, f))
+    let song = null, beats = [], snip = { a: 0, b: 4 }, onsets = [], jolts = []
+    function newFingerWorker() {
+      const url = new URL('./fingering/fingering.js', import.meta.url).href
+      const src = `import { fingerPiece } from ${JSON.stringify(url)}
+        onmessage = e => { const r = fingerPiece(e.data.notes, { handSize: e.data.handSize }); postMessage(r.notes.map(n => [n.hand, n.finger || 0, n.release, n.shared])) }`
+      return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' })
+    }
+    async function loadPiece(file) {
+      setStatus('Loading ' + file + '…')
+      const midi = new Midi(await (await fetch(file)).arrayBuffer())
+      const s = midiToSchedule(midi)
+      s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= LOW && n.midi <= HIGH)
+      s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0)
+      s.beats = beatsFromMidi(midi)
+      assignHands(s.notes, s.trackNames, DEFAULT_HAND_MODE)
+      applyAutoPedal(s, { beats: s.beats })
+      setStatus('Fingering…')
+      const input = s.notes.map(n => ({ pitch: n.midi, on: n.time, off: n.time + n.duration, velocity: n.velocity, ...(n.hand ? { hand: n.hand } : {}) }))
+      const w = newFingerWorker()
+      const rows = await new Promise(res => { w.onmessage = e => { w.terminate(); res(e.data) }; w.postMessage({ notes: input, handSize: fingeringHandSize(ch, rig) }) })
+      song = s
+      onsets = [...new Set(s.notes.map(n => +n.time.toFixed(3)))].sort((a, b) => a - b)
+      // the beats: the file's grid, else every median gap between onsets folded into 0.4-0.9 s
+      if (s.beats?.length) beats = s.beats.filter(b => b.strength >= 0.5).map(b => ({ t: b.time, bar: b.strength >= 1 }))
+      else {
+        const ioi = onsets.slice(1).map((t, i) => t - onsets[i]).filter(x => x > 0.06).sort((a, b) => a - b)
+        let P = ioi[Math.floor(ioi.length / 2)] || 0.5; while (P < 0.4) P *= 2; while (P > 0.9) P /= 2
+        beats = []; for (let t = onsets[0], k = 0; t < s.duration; t += P, k++) beats.push({ t, bar: k % 4 === 0 })
+      }
+      rig.setBeats(s.beats)
+      const notesIn = s.notes.map((n, i) => { const [h, f, rel, sh] = rows[i]; return { pitch: n.midi, on: n.time, off: n.time + n.duration, release: rel, hand: h, finger: f, velocity: n.velocity, ...(sh ? { shared: sh } : {}) } })
+      rig.setNotes(notesIn)
+      // Electrocuted's jolts: not every note, but each phrase's start, each bar's downbeat
+      // and each chord loud for the piece (onsets within 40 ms, 2 notes or more, in its loudest 15 %)
+      {
+        const gs = []
+        for (const n of [...s.notes].sort((a, b) => a.time - b.time)) { const g = gs[gs.length - 1]; if (g && n.time - g.t < 0.04) { g.n++; g.v = Math.max(g.v, n.velocity) } else gs.push({ t: n.time, n: 1, v: n.velocity }) }
+        const vs = gs.map(g => g.v).sort((a, b) => a - b), vHi = vs[Math.floor(0.85 * (vs.length - 1))], vMed = vs[vs.length >> 1]
+        const cand = [...gs.filter(g => g.n >= 2 && g.v >= vHi && g.v > vMed + 0.04).map(g => ({ t: g.t, s: 1 })),
+          ...rig.form().phrases.map(([a]) => ({ t: a, s: 1 })), ...beats.filter(b => b.bar).map(b => ({ t: b.t, s: 0.6 }))].sort((a, b) => a.t - b.t)
+        jolts = []
+        for (const c of cand) { const l = jolts[jolts.length - 1]; if (l && c.t - l.t < 0.2) l.s = Math.max(l.s, c.s); else jolts.push({ ...c }) }
+      }
+      setSnippet()
+      setStatus('')
+    }
+    function setSnippet() {
+      const bars = beats.filter(b => b.bar), i = Math.max(0, Math.min(bars.length - 2, (+$('bar').value || 1) - 1)), n = Math.max(1, +$('bars').value || 2)
+      const a = bars[i]?.t ?? 0, b = bars[i + n]?.t ?? Math.min(song.duration, a + 4)
+      // (from a little before the downbeat, so the first notes aren't cut)
+      snip = { a: Math.max(0, a - 0.15), b: b - 0.15 }
+      $('snipV').textContent = `${(snip.b - snip.a).toFixed(1)} s, from ${snip.a.toFixed(1)} s`
+      startPass(false)
+    }
+    $('piece').onchange = () => loadPiece($('piece').value)
+    $('bar').onchange = $('bars').onchange = () => song && setSnippet()
+
+    // ── Types ─────────────────────────────────────────────────────────────
+    let typeI = Math.max(0, PARODY_ORDER.indexOf(params.get('type'))), prevType = null, typeT = 0, blendT = 1
+    for (const [i, k] of PARODY_ORDER.entries()) {
+      const b = document.createElement('button'); b.textContent = PARODIES[k].label; b.dataset.k = k
+      b.onclick = () => { typeI = i; $('cycle').checked = false; startPass(true); if (!playing) play(true) }
+      $('types').append(b)
+    }
+    const type = () => PARODIES[PARODY_ORDER[typeI]]
+    function applyType() {
+      const r = type().rig
+      Object.assign(rig.state, { posture: r.posture, rock: r.rock, sway: r.sway, nod: r.nod, expression: r.expr })
+      for (const b of $('types').children) b.classList.toggle('on', b.dataset.k === PARODY_ORDER[typeI])
+      $('caption').innerHTML = `${type().label}<small>Pianist</small>`
+      $('caption').style.opacity = $('captions').checked ? 1 : 0
+    }
+    $('captions').onchange = applyType
+    // the beat at song time t
+    function beatAt(t) {
+      let lo = 0, hi = beats.length - 1
+      while (lo < hi) { const m = (lo + hi + 1) >> 1; if (beats[m].t <= t) lo = m; else hi = m - 1 }
+      const b0 = beats[lo] || { t: 0 }, b1 = beats[lo + 1] || { t: b0.t + 0.5 }, P = Math.max(0.2, b1.t - b0.t)
+      let i = 0, j = onsets.length; while (i < j) { const m = (i + j) >> 1; if (onsets[m] <= t) i = m + 1; else j = m }
+      let a = 0, z = jolts.length; while (a < z) { const m = (a + z) >> 1; if (jolts[m].t <= t) a = m + 1; else z = m }
+      return { P, ph: Math.min(1, Math.max(0, (t - b0.t) / P)), k: lo, onsetAgo: i ? t - onsets[i - 1] : 9, joltAgo: a ? t - jolts[a - 1].t : 9, jolt: a ? jolts[a - 1].s : 0, joltK: a }
+    }
+    // what the type does now, blended over 0.4 s from the type before it
+    const ZERO = { pitch: 0, yaw: 0, roll: 0, lid: 0, jaw: 0, lean: 0, cam: 0 }
+    function parodyAt(t) {
+      const b = beatAt(t); b.u = typeT
+      const cur = { ...ZERO, ...type().at(t, b) }
+      if (!prevType || blendT >= 1) return cur
+      const p = { ...ZERO, ...prevType.at(t, { ...b, u: typeT + 4 }) }, w = THREE.MathUtils.smootherstep(blendT, 0, 1)
+      for (const k in cur) cur[k] = p[k] + (cur[k] - p[k]) * w
+      return cur
+    }
+    // the studio's lean curve takes the type's lean (pianist/overrides.js shape: at(name, t))
+    let leanNow = 0
+    rig.setOverrides({ at: name => (name === 'lean' ? leanNow : 0) })
+
+    // ── Camera ────────────────────────────────────────────────────────────
+    const CAMS = {
+      side: { pos: [-175, 150, -30], target: [0, 108, 30], fov: 32, portrait: { pos: [-185, 128, -60], target: [14, 98, 38], fov: 46 } },
+      front: { pos: [-60, 140, -110], target: [0, 112, 34], fov: 30, portrait: { pos: [-70, 130, -130], target: [0, 100, 34], fov: 44 } },
+      face: { pos: [-55, 128, -20], target: [0, 120, 34], fov: 26, portrait: { pos: [-60, 124, -25], target: [0, 116, 34], fov: 34 } },
+    }
+    function setCam() {
+      document.body.classList.toggle('portrait', $('portrait').checked); resize()
+      const c0 = CAMS[$('cam').value], c = $('portrait').checked ? c0.portrait : c0
+      camera.position.set(...c.pos); controls.target.set(...c.target); camera.fov = c.fov; camera.updateProjectionMatrix()
+    }
+    $('cam').onchange = $('portrait').onchange = setCam
+    $('portrait').checked = params.get('portrait') === '1'
+    if (params.get('cam') && CAMS[params.get('cam')]) $('cam').value = params.get('cam')
+
+    // ── Playing: the snippet over and over, the next type each time ──────
+    let t = 0, playing = false, held = new Map(), sustain = false, ccIdx = 0
+    const KEY_LEAD = 0.03
+    function allOff() { for (const m of held.keys()) { piano.noteOff(m); engine.noteOff(m) } held.clear(); sustain = false; piano.setSustain(false); engine.controlChange(0, 64, 0) }
+    function drive(t0, t1) {
+      const snd = $('sound').checked && soundReady && playing
+      for (const [m, n] of held) if (n.time + n.duration <= t1) { piano.noteOff(m); if (snd) engine.noteOff(m); held.delete(m) }
+      for (const n of song.notes) {
+        if (n.time > t1) break
+        if (n.time > t0) { if (held.has(n.midi)) { piano.noteOff(n.midi); if (snd) engine.noteOff(n.midi) } piano.noteOn(n.midi, n.velocity); held.set(n.midi, n); if (snd) engine.noteOn(n.midi, n.velocity) }
+      }
+      const ccs = song.controlChanges || []
+      while (ccIdx < ccs.length && ccs[ccIdx].time <= t1) { const c = ccs[ccIdx++]; if (c.controller === 64) { sustain = c.value >= 64; piano.setSustain(sustain); if (snd) engine.controlChange(0, 64, c.value) } }
+      rig.setPedals(false, false, sustain)
+    }
+    // a new pass: a quick dip to black (as the videos cut), she settles into the start
+    function startPass(next) {
+      if (!song) return
+      if (next && $('cycle').checked) { prevType = type(); typeI = (typeI + 1) % PARODY_ORDER.length } else prevType = null
+      blendT = prevType ? 0 : 1
+      $('fade').style.opacity = 1
+      allOff(); t = snip.a; typeT = 0
+      ccIdx = 0; for (const c of song.controlChanges || []) { if (c.time > t) break; if (c.controller === 64) sustain = c.value >= 64; ccIdx++ }
+      applyType()
+      // (her body and the cloth settle over the last second before the start, with the new type)
+      for (let i = 60; i >= 0; i--) { const tt = Math.max(0, t - i / 60); leanNow = parodyAt(tt).lean; rig.update(tt, 1 / 60); ch.group.updateMatrixWorld(true); if (i < 20) wardrobe(1 / 60) }
+      setTimeout(() => { $('fade').style.opacity = 0 }, 120)
+    }
+    function play(on = !playing) {
+      if (on) unlock()
+      playing = on; $('play').textContent = on ? '❚❚ Pause' : '▶ Play'
+      if (!on) for (const m of held.keys()) engine.noteOff(m)
+    }
+    $('play').onclick = () => play()
+    addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); play() } })
+
+    let lastNow = performance.now(), fixed = null
+    const v3 = new THREE.Vector3()
+    function frame() {
+      const now = performance.now(), dt = Math.min((now - lastNow) / 1000, 1 / 20); lastNow = now
+      if (song && playing && fixed == null) {
+        const t0 = t; t += dt; typeT += dt; blendT = Math.min(1, blendT + dt / 0.4)
+        if (t >= snip.b) startPass(true)
+        else drive(t0 + KEY_LEAD, t + KEY_LEAD)
+      }
+      const p = song ? parodyAt(t) : ZERO
+      leanNow = p.lean
+      rig.state.headExtra = p; rig.state.lidExtra = p.lid
+      rig.state.lookAt = p.cam > 0.5 ? v3.copy(camera.position) : null
+      piano.update(dt)
+      rig.update(t, dt)
+      if (jaw) { jaw.quaternion.copy(jawRest).multiply(_q.setFromAxisAngle(X, JAW * p.jaw)) }
+      ch.group.updateMatrixWorld(true)
+      wardrobe(dt)
+      controls.update()
+      renderer.render(scene, camera)
+    }
+
+    resize(); setCam()
+    const first = params.get('song') || 'Prelude1.mid'
+    if ([...$('piece').options].some(o => o.value === first)) $('piece').value = first
+    if (params.has('bar')) $('bar').value = params.get('bar')
+    if (params.has('bars')) $('bars').value = params.get('bars')
+    await loadPiece(first)
+    renderer.setAnimationLoop(frame)
+    // headless: hold a type at song time t (settled), for stills
+    window.__p = { rig, ch, jaw, PARODY_ORDER, get jolts() { return jolts }, get snip() { return snip }, show(k, tt) {
+      typeI = PARODY_ORDER.indexOf(k); prevType = null; blendT = 1; applyType(); t = tt; typeT = Math.max(0, tt - snip.a)
+      for (let i = 90; i >= 0; i--) { const t1 = tt - i / 60; const p = parodyAt(t1); leanNow = p.lean; rig.state.headExtra = p; rig.state.lidExtra = p.lid; rig.state.lookAt = p.cam > 0.5 ? v3.copy(camera.position) : null; rig.update(Math.max(0, t1), 1 / 60); if (jaw) jaw.quaternion.copy(jawRest).multiply(_q.setFromAxisAngle(X, JAW * p.jaw)); ch.group.updateMatrixWorld(true); if (i < 30) wardrobe(1 / 60) }
+      fixed = tt },
+      // one frame at song time tt (headless checks of the motion)
+      step(tt) { const dt = Math.max(0, tt - t); t = tt; typeT += dt; const p = parodyAt(t); leanNow = p.lean; rig.state.headExtra = p; rig.state.lidExtra = p.lid; rig.state.lookAt = p.cam > 0.5 ? v3.copy(camera.position) : null; rig.update(t, dt || 1 / 60); ch.group.updateMatrixWorld(true); fixed = t } }
+  </script>
+</body>
+</html>

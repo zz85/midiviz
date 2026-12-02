@@ -243,12 +243,12 @@
       flick: { height: [0, 20, 0.5, 'cm'], palm: [0, 40, 1, '°'], rise: [0.05, 0.4, 0.01, 's'] },
       intake: { angle: [0, 20, 0.5, '°'], lead: [0.15, 0.9, 0.01, 's'] },
       throw: { angle: [0, 35, 0.5, '°'], hold: [0.4, 2, 0.05, '×'] },
-      beatNod: { angle: [0, 8, 0.1, '°'] },
+      beatNod: { angle: [0, 15, 0.1, '°'], down: [0.2, 0.8, 0.01, '×'], early: [0, 0.15, 0.005, 's'] },
       shake: { angle: [0, 35, 0.5, '°'], swings: [2, 8, 1, ''], decay: [0.6, 1, 0.01, '×'] },
       tremble: { angle: [0, 5, 0.1, '°'], hz: [1, 5, 0.1, 'Hz'] },
       sink: { angle: [0, 15, 0.5, '°'] },
     }
-    const SHAPE_NAMES = { height: 'Height', palm: 'Palm turn', wrist: 'Wrist lead', open: 'Fingers open', hold: 'Length', rise: 'Rise time', angle: 'Angle', lead: 'Lead', swings: 'Swings', decay: 'Each smaller', hz: 'Rate' }
+    const SHAPE_NAMES = { down: 'Down share', early: 'Lowest before', height: 'Height', palm: 'Palm turn', wrist: 'Wrist lead', open: 'Fingers open', hold: 'Length', rise: 'Rise time', angle: 'Angle', lead: 'Lead', swings: 'Swings', decay: 'Each smaller', hz: 'Rate' }
     const fmtV = (v, u) => (Math.abs(v) < 10 && u !== '' ? (+v).toFixed(u === 's' ? 2 : 1) : (+v).toFixed(u === '' || u === '×' ? 2 : 0)).replace(/\.0+$/, '') + (u && u !== '×' ? ' ' + u : u)
     const rateEls = {}, shapeEls = {}
     for (const k of GESTURE_KINDS) {

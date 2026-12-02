@@ -54,3 +54,12 @@ test('each #058 drill plans its own gesture', async () => {
     expect(g.events.every(e => e.kind === k)).toBe(true)
   }
 })
+
+test('#060: every parody type gives finite values, and Yes and No have the measured size', async () => {
+  const { PARODIES, PARODY_ORDER } = await import('../parodies.js')
+  expect(PARODY_ORDER.every(k => PARODIES[k])).toBe(true)
+  const range = (k, f) => { let lo = Infinity, hi = -Infinity; for (let t = 0; t < 4; t += 0.01) { const P = 0.6, b = { P, ph: (t % P) / P, k: Math.floor(t / P), u: t, onsetAgo: t % 0.15 }; const v = PARODIES[k].at(t, b); for (const x of Object.values(v)) expect(Number.isFinite(x)).toBe(true); lo = Math.min(lo, f(v)); hi = Math.max(hi, f(v)) } return (hi - lo) * 180 / Math.PI }
+  for (const k of PARODY_ORDER) range(k, v => v.pitch ?? 0)
+  expect(range('yes', v => v.pitch)).toBeGreaterThan(22); expect(range('yes', v => v.pitch)).toBeLessThan(26)
+  expect(range('no', v => v.yaw)).toBeGreaterThan(24); expect(range('no', v => v.yaw)).toBeLessThan(28)
+})

@@ -49,8 +49,10 @@ export const GESTURE_SHAPE = {
   flick: { height: 8, palm: 9, rise: 0.16 },
   intake: { angle: 7, lead: 0.45 },
   throw: { angle: 15, hold: 1 },
-  beatNod: { angle: 2.5 },
-  shake: { angle: 15, swings: 4, decay: 0.88 },
+  // (measured in a pianist's parody video, pianist/research/02_gestures.md: a nod takes the whole beat,
+  // 45 % down, its lowest 30 ms before the onset; a shake swings once a beat, 13 degrees each way)
+  beatNod: { angle: 2.5, down: 0.45, early: 0.03 },
+  shake: { angle: 13, swings: 4, decay: 0.88 },
   tremble: { angle: 1.7, hz: 2.4 },
   sink: { angle: 6 },
 }
@@ -202,7 +204,8 @@ export function planGestures(notes, { style = 'natural', amount = 1, beats = nul
       if (!draw(hash(ph + 50, 15), 0.35 + 0.65 * rate('beatNod'))) continue
       // (a light style nods on the downbeats alone, a rhythmic one on every beat; fast beats on the strong ones)
       if (b.s < 1 - 0.5 * rate('beatNod') || (beatGap(i) < 0.3 && b.s < 0.75)) continue
-      events.push({ kind: 'beatNod', t: b.t - 0.09, end: b.t + 0.5, at: b.t, amp: size('beatNod') * drive * SH.beatNod.angle * DEG * (0.8 + 0.45 * b.s) })
+      const P = clamp(beatGap(i), 0.25, 1.2), at = b.t - SH.beatNod.early
+      events.push({ kind: 'beatNod', t: at - SH.beatNod.down * P, end: at + (1 - SH.beatNod.down) * P, at, P, amp: size('beatNod') * drive * SH.beatNod.angle * DEG * (0.8 + 0.45 * b.s) })
     }
   }
   // head shakes: bursts of swings on the beat in loud phrases
@@ -295,9 +298,10 @@ export function planGestures(notes, { style = 'natural', amount = 1, beats = nul
         o.pitch += e.amp * w; o.lid = Math.max(o.lid, 0.85 * w); o.back += w
         o.roll += 0.25 * e.amp * w * Math.sin(1.3 * s + e.t)
       } else if (e.kind === 'beatNod') {
-        // down quickly into the beat, back over ~0.35 s
-        const d = t - e.t
-        o.pitch -= e.amp * (1 - Math.exp(-d / 0.05)) * Math.exp(-d / 0.16)
+        // down into the beat, its lowest just before the onset, and up over the rest of the beat:
+        // half a cosine each way, so a row of them joins into one even nodding
+        const dn = e.at - e.t, d = t - e.t
+        o.pitch -= e.amp * (d < dn ? 0.5 - 0.5 * Math.cos(Math.PI * d / dn) : 0.5 + 0.5 * Math.cos(Math.PI * (d - dn) / (e.end - e.at)))
       } else if (e.kind === 'shake') {
         // sin(pi u) alternates sides each half swing, fastest through the
         // middle; each swing a little smaller than the one before
