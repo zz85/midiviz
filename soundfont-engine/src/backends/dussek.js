@@ -8,8 +8,10 @@ import { BaseBackend } from './base.js';
  * thumb pianos (dussek/instruments/index.json), each 0.4-1.1 MB, under CC BY or CC BY-SA 4.0.
  *
  * `loadSoundFont(path)` takes an instrument as `dussek:<id>`, such as `dussek:grand_a` (or just
- * `dussek`, Grand A); a path of another form is refused. Loading builds the instrument on the
- * audio thread, 1-4 s, while the output is silent. Program changes are ignored: one instrument
+ * `dussek`, Grand A); a path of another form is refused. A worker builds it (dussek/build-worker.js,
+ * 1-6 s), and the worklet restores the build's memory a slice per block while the instrument
+ * before it goes on playing, which then rings out (dussek/worklet.js). Without workers it is built
+ * on the audio thread, silent meanwhile. Program changes are ignored: one instrument
  * plays every channel. CC 64 (sustain, continuous: half pedal), 66 (sostenuto), 67 (soft), 1
  * (the clavichord's bebung), 7, 11, 120, 121, 123 and pitch bend are taken.
  *
@@ -59,6 +61,10 @@ export class DussekBackend extends BaseBackend {
     this._tuning = options.tuning || '';
     this._node = null;
     this._waits = new Map();   // op -> [resolve, reject][]
+    this._calls = new Map();   // a build's number -> [resolve, reject], answered by the worker, then the worklet
+    this._seq = 0;
+    this._worker = null;       // dussek/build-worker.js, made at the first build (null: none could be made)
+    this._wasmSent = false;
     this.instrument = null;
     (globalThis.__dussekBackends ??= []).push(this);   // (for tests: dussek/test/integration.mjs)
   }
@@ -68,6 +74,7 @@ export class DussekBackend extends BaseBackend {
   }
 
   static get moduleUrl() { return new URL('worklet.js', base).href; }
+  static get workerUrl() { return new URL('build-worker.js', base).href; }
   static get wasmUrl() { return new URL('dussek.wasm', base).href; }
 
   _wait(op) {
@@ -86,10 +93,15 @@ export class DussekBackend extends BaseBackend {
     // error, so the worklet compiles the bytes itself
     wasmPromise ??= fetchBytes(DussekBackend.wasmUrl);
     const [bytes] = await Promise.all([wasmPromise, registered.get(ctx)]);
+    this._wasmBytes = bytes;
     this._node = new AudioWorkletNode(ctx, PROCESSOR, { numberOfInputs: 0, outputChannelCount: [2] });
     this._node.port.onmessage = e => {
       const m = e.data;
       if (globalThis.DUSSEK_DEBUG) console.log('[dussek]', m.op, m.message || '');
+      if ((m.op === 'loaded' || m.op === 'retuned' || m.op === 'error') && this._calls.has(m.id)) {
+        const [res, rej] = this._calls.get(m.id); this._calls.delete(m.id);
+        return m.op === 'error' ? rej(new Error(m.message)) : res(m);
+      }
       if (m.op === 'error') { this._answer('loaded', null, new Error(m.message)); this._answer('retuned', null, new Error(m.message)); this.emit('error', { error: new Error(m.message) }); }
       else this._answer(m.op, m);
     };
@@ -111,12 +123,11 @@ export class DussekBackend extends BaseBackend {
     try {
       const [json, data] = await dussekFiles(id);
       if (!this._node) return;   // disposed while it fetched
-      const loaded = this._wait('loaded');
-      // copies, so the cache keeps its buffers
-      this._node.port.postMessage({ op: 'load', id, json: json.slice(0), data: data.slice(0), tuning: this._tuning, params: this._params });
-      const m = await loaded;
+      const m = await this._build('load', json, data);
+      if (!m) return;
       this.instrument = id;
-      this.loadMs = m.ms;
+      this.loadMs = (this._worker ? this.buildMs || 0 : 0) + m.ms;   // (the worker's build, then the worklet's restore)
+      this.restoreMs = m.ms;
       this._activeFont = path;
       this.ready = true;
       this.emit('loaded', { path });
@@ -125,6 +136,42 @@ export class DussekBackend extends BaseBackend {
       this.emit('error', { path, error: e });
       throw e;
     }
+  }
+
+  /** The worker, made once; null where the page can't make one (then the worklet builds). */
+  _getWorker() {
+    if (this._worker === null && !this._noWorker) {
+      try {
+        this._worker = new Worker(DussekBackend.workerUrl, { type: 'module' });
+        this._worker.onmessage = ({ data: m }) => {
+          const call = this._calls.get(m.id);
+          if (!call) return;
+          if (m.op === 'error') { this._calls.delete(m.id); return call[1](new Error(m.message)); }
+          // the snapshot goes on to the worklet, which answers this call once it plays it
+          this._node?.port.postMessage({ op: 'built', id: m.id, kind: m.kind, ptr: m.ptr, memory: m.memory, params: this._params }, [m.memory]);
+          this.buildMs = m.ms;
+        };
+        this._worker.onerror = e => { for (const [, [, rej]] of this._calls) rej(new Error('build worker: ' + (e.message || 'failed'))); this._calls.clear(); };
+      } catch { this._noWorker = true; this._worker = null; }
+    }
+    return this._worker;
+  }
+
+  /** Build an engine for `kind` ('load' or 'tuning') of the instrument's files: answers the worklet's message once it plays it. */
+  _build(kind, json, data) {
+    const id = ++this._seq;
+    const done = new Promise((res, rej) => this._calls.set(id, [res, rej]));
+    const w = this._getWorker();
+    // copies, so the cache keeps its buffers
+    if (w) {
+      w.postMessage({ op: 'build', id, kind, json: json.slice(0), data: data.slice(0), sampleRate: this.audioContext.sampleRate, tuning: this._tuning, wasm: this._wasmSent ? undefined : this._wasmBytes.slice(0) });
+      this._wasmSent = true;
+    } else if (kind === 'load') {
+      this._node.port.postMessage({ op: 'load', id, json: json.slice(0), data: data.slice(0), tuning: this._tuning, params: this._params });
+    } else {
+      this._node.port.postMessage({ op: 'tuning', id, tuning: this._tuning });
+    }
+    return done;
   }
 
   /** Live parameters ({ room, volume, knock, release, pedal, sympathetic, hardness, motor, mallet, stops, ... }). */
@@ -137,9 +184,8 @@ export class DussekBackend extends BaseBackend {
   async setTuning(tuning) {
     this._tuning = tuning || '';
     if (!this._node || !this.instrument) return;
-    const done = this._wait('retuned');
-    this._node.port.postMessage({ op: 'tuning', tuning: this._tuning });
-    await done;
+    const [json, data] = await dussekFiles(this.instrument);
+    await this._build('tuning', json, data);
   }
 
   /** { voices, modes, latency, load, peak, limited } from the audio thread. */
@@ -163,6 +209,8 @@ export class DussekBackend extends BaseBackend {
   _doAllSoundOff() { this._post('soundOff', []); }
 
   _doDispose() {
+    this._worker?.terminate(); this._worker = null; this._noWorker = true;
+    for (const [, [res]] of this._calls) res(null); this._calls.clear();   // (a build no one waits for now)
     if (this._node) { this._post('soundOff', []); this._node.disconnect(); this._node.port.onmessage = null; this._node = null; }
   }
 }

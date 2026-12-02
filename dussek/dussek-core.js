@@ -43,6 +43,13 @@ export class DussekModule {
   free([p, n]) { this.x.dk_free(p, n) }
   text(s) { return this.put(utf8(s || '')) }
 
+  /** A copy of the whole module memory: with the engine pointer `create` gave, everything a fresh
+   * instance of the same module needs to go on with that engine (restore). Call it between calls. */
+  snapshot() { return new Uint8Array(this.mem).slice() }
+
+  /** The engine at `p` of a snapshot this instance's memory was restored from (Restore). */
+  attach(p, maxFrames = BLOCK) { return new DussekEngine(this, p, maxFrames) }
+
   /** An engine for an instrument's instrument.json and data.bin (Uint8Arrays). Throws the engine's message. */
   create(json, data, sampleRate, tuning = '', maxFrames = BLOCK) {
     const j = this.put(json), d = this.put(data), t = this.text(tuning)
@@ -85,4 +92,29 @@ export class DussekEngine {
     return { voices: s[0], modes: s[1], latency: s[2] }
   }
   destroy() { this.x.dk_free(this._stats, 12); this.x.dk_destroy(this.p); this.p = 0 }
+}
+
+/**
+ * Restores a snapshot (DussekModule.snapshot) into a fresh instance of the same module, a slice at
+ * a time, so an audio thread can spread the copy over its blocks: `step(bytes)` grows and copies
+ * at most `bytes` and answers true once all of it is in. The instance's own data segments are
+ * written at instantiation; the snapshot then overwrites the whole memory, the allocator's state
+ * and every static with it. Its only mutable global, the stack pointer, is back at its initial
+ * value between calls, so the instance is then the one the snapshot was taken from.
+ */
+export class Restore {
+  constructor(module, bytes) {
+    this.mod = new DussekModule(module)
+    this.bytes = bytes; this.done = 0
+  }
+  step(max = 2 << 20) {
+    const mem = this.mod.x.memory, n = this.bytes.length
+    const end = Math.min(n, this.done + max)
+    const have = mem.buffer.byteLength
+    if (have < end) mem.grow(Math.ceil((end - have) / 65536))
+    // (a page of zeros needs no copy: a fresh memory is zero above its data)
+    new Uint8Array(mem.buffer, this.done, end - this.done).set(this.bytes.subarray(this.done, end))
+    this.done = end
+    return end >= n
+  }
 }

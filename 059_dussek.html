@@ -85,7 +85,7 @@
         <div id="extraBox"><h2>This instrument</h2><div id="extra" class="params"></div></div>
         <h2>Tuning and microphones</h2>
         <div id="tune" class="params"></div>
-        <p class="help">The sliders above act at once, each from the next note where it is a strike's (hardness, wear). Tuning and the microphones are compiled into the engine: a change builds a new engine (two to six seconds, the output silent meanwhile), which then takes over the strings that are still sounding, as the plugin does.</p>
+        <p class="help">The sliders above act at once, each from the next note where it is a strike's (hardness, wear). Tuning and the microphones are compiled into the engine: a change builds a new one in a worker (one to six seconds) while this one plays on; the new one then plays the next notes, and the strings still sounding ring out on the old.</p>
         <p class="credit" id="credit"></p>
       </div>
       <div class="card">
@@ -231,7 +231,7 @@
       b._params = { ...params }; b._tuning = tuningText()
       try {
         await engine.loadSoundFont('dussek:' + id)
-        status(`${i.name} built in ${(b.loadMs / 1000).toFixed(1)} s.`)
+        status(`${i.name} built in ${(b.loadMs / 1000).toFixed(1)} s${b.restoreMs != null && b._worker ? ` (in a worker; ${b.restoreMs} ms to take it into the audio thread)` : ''}.`)
         const u = new URL(location.href); u.searchParams.set('instrument', id); history.replaceState(null, '', u)
       } catch (e) { status(`${i.name} failed: ${e.message}`) }
       loading = false
