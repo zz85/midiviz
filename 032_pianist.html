@@ -397,6 +397,9 @@
     <div class="sect">Head and eyes</div>
     <div class="field"><label>Gaze</label><select id="gaze"><option value="hands">At the hands</option><option value="music">With the music (hands + horizon)</option><option value="horizon" selected>Mostly the horizon</option></select></div>
     <div class="field" title="Nods into accents and small head movements"><label>Head movement</label><input type="range" id="nod" min="0" max="2.5" step="0.1" value="1"><span id="nodV">1×</span></div>
+    <div class="field" title="Single movements read from the score (pianist/gestures.js): her hand floating up after a soft chord or a phrase end, a flick after a loud short chord, the chin coming up before a phrase, the head thrown back after a climax or the last chord, nods on the beat, bursts of head shakes in loud passages, a head tremble on a long melody note, the head sinking toward the keys when it is quiet"><label>Gestures</label><select id="gest"><option value="still">Still (Zimerman, Pollini)</option><option value="natural" selected>Natural</option><option value="lyrical">Lyrical (Uchida)</option><option value="romantic">Romantic (Lang Lang, Grimaud)</option><option value="rhythmic">Rhythmic (Argerich, Gould)</option><option value="ott">Head shakes (Alice Sara Ott)</option></select></div>
+    <div class="field" title="How often and how large her gestures are, for the style above"><label>Gesture size</label><input type="range" id="gestAmt" min="0" max="2" step="0.1" value="1"><span id="gestAmtV">1×</span></div>
+    <label class="chk" title="A strip over the transport with the gestures she will make (pianist/gesture-timeline.js): the whole piece and the 12 s around now, her hands' lift and her head's turn from the plan; click to go there"><input type="checkbox" id="gestTl">Gesture timeline</label>
     <div class="field" title="How often she looks up from the keys (on top of the Gaze mode)"><label>Glances</label><input type="range" id="glances" min="0" max="2" step="0.1" value="1"><span id="glancesV">1×</span></div>
     <div class="sect">Fingers<small>Chopin: let each finger fall, in its own way</small></div>
     <div class="field" title="Fall: each finger rises in the free time before its note (higher for louder notes) and falls onto the key, each in its own way: the thumb low from the base of the hand, the 2nd light and quick, the 3rd steady, the 4th rising a little with the 3rd, the 5th firm. Press: every finger the same, pushed down as in #029 / #030"><label>Finger touch</label><select id="touch"><option value="fall" selected>Fall (each its own way)</option><option value="press">Press (all alike)</option></select></div>
@@ -501,6 +504,7 @@
   <div id="status" class="hidden"></div>
   <div id="shotName"></div>
   <div id="tapFx"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></div>
+  <div id="gestTlBox" class="ui" style="position:absolute;left:12px;right:12px;bottom:112px;z-index:23;display:none"><style>body.idle #gestTlBox { opacity: 1; pointer-events: auto }</style></div>
   <div id="caption">MEET YOUR NEW AI <b>PIANIST</b></div>
 
   <script src="tonejs-midi.js"></script>
@@ -535,6 +539,7 @@
     import { graftPianistHands } from './pianist/hand-graft.js'
     import { fingeringHandSize } from './pianist/hand-size.js'
     import { createRig } from './pianist/rig.js'
+    import { createGestureTimeline } from './pianist/gesture-timeline.js'
     import { createHair } from './pianist/hair.js'
     import { createDress } from './pianist/dress.js'
     import { createMeshHair } from './pianist/hair-mesh.js'
@@ -1014,6 +1019,16 @@
     $('gaze').value = params.get('gaze') ?? 'horizon'
     rig.state.gazeMode = $('gaze').value
     $('gaze').onchange = () => { rig.state.gazeMode = $('gaze').value }
+    // expressive gestures (pianist/gestures.js): planned again from the score when changed
+    $('gest').value = params.get('gest') ?? 'natural'
+    $('gestAmt').value = params.get('gestamt') ?? 1
+    const setGest = () => { rig.setGestures({ style: $('gest').value, amount: +$('gestAmt').value }); $('gestAmtV').textContent = (+$('gestAmt').value).toFixed(1).replace(/\.0$/, '') + '×' }
+    setGest(); $('gest').onchange = setGest; $('gestAmt').oninput = setGest
+    // the gesture timeline (Performance → Gesture timeline, ?gtl=1)
+    const gestTl = createGestureTimeline({ parent: $('gestTlBox'), plan: () => rig.gestures, time: () => songNow(), duration: () => song?.duration ?? 1, seek: t => seekTo(t), auto: true })
+    $('gestTl').checked = params.get('gtl') === '1'
+    const showGestTl = () => { $('gestTlBox').style.display = $('gestTl').checked ? '' : 'none'; gestTl.show($('gestTl').checked) }
+    showGestTl(); $('gestTl').onchange = showGestTl
     // finger touch and fingering style (fingering/motion.js TOUCH, fingering.js CHOPIN): both re-finger the song
     $('touch').value = params.get('touch') === 'press' ? 'press' : 'fall'
     $('fingering').value = params.get('fingering') === 'chopin' ? 'chopin' : 'standard'
@@ -1845,6 +1860,7 @@
       const src = `import { fingerPiece, CHOPIN } from ${JSON.stringify(url)}
         onmessage = e => { const o = e.data.chopin ? { ...CHOPIN } : {}; if (e.data.bans) o.bans = e.data.bans; if (e.data.handSize) o.handSize = e.data.handSize
           const r = fingerPiece(e.data.notes, o); postMessage({ id: e.data.id, rows: r.notes.map(n => [n.hand, n.finger || 0, n.release, n.shared]) }) }`
+      rig.setBeats(song?.beats)
       return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' })
     }
     let fingerReq = 0
@@ -2029,7 +2045,7 @@
         K('look'), K('smooth'), K('simplify'), K('vhands'),
       ] },
       { id: 'performance', label: 'Performance', items: [
-        K('gaze'), K('expr'), K('rest', 'restAfter'), K('hips'), K('posture'), K('reach'), K('rock'), K('sway'), K('nod'), K('glances'),
+        K('gaze'), K('expr'), K('rest', 'restAfter'), K('hips'), K('posture'), K('reach'), K('rock'), K('sway'), K('nod'), K('gest'), K('gestamt', 'gestAmt'), K('gtl', 'gestTl'), K('glances'),
         K('armw'), K('lifth'), K('wflex'), K('frot'), K('elbow', 'elbowLead'), K('liftoff'), K('bench', 'benchDist'), K('benchh', 'benchH'),
         K('touch'), K('fingering'), K('replan', 'replanOn'), K('hands'), K('played'), K('vel', 'velSrc'),
         K('pedal', 'pedalMode'), K('pedalstyle', 'pedalStyle', { when: st => !['file', 'off'].includes(st.pedalMode) }), K('unacorda', 'unaCorda', { when: st => !['file', 'off'].includes(st.pedalMode) }),

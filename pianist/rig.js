@@ -21,6 +21,7 @@
 import * as THREE from 'three'
 import { keyX } from '../fingering/keyboard.js'
 import { createHandsDriver } from './hand-driver.js'
+import { planGestures } from './gestures.js'
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const Y = v3(0, 1, 0)
@@ -1166,7 +1167,8 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     }
     const slow = state.gazeMode === 'horizon'
     glanceW += (w - glanceW) * (1 - Math.exp(-dt * (slow ? 1.6 : 6)))
-    state.lidDrop += (inner * 0.8 - state.lidDrop) * (1 - Math.exp(-dt * 3))
+    // (and a gesture's closed eyes: the head thrown back, gestures.js)
+    state.lidDrop += (Math.max(inner * 0.8, state.gxLid || 0) - state.lidDrop) * (1 - Math.exp(-dt * (state.gxLid > state.lidDrop ? 5 : 3)))
     look.copy(handsAt).lerp(glanceP, glanceW)
     // (hands going to the lap: her eyes lower partway toward them)
     if (state.lap > 0) look.lerp(_d1.set(0, 70, 22), (restMode() === 'sides' ? 0.25 : 0.5) * state.lap)
@@ -1206,7 +1208,8 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     for (let k = 0; k < 4; k++) {
       const i = list[k]
       base(i, tmpQ)
-      _q.setFromEuler(new THREE.Euler((state.headPitch - state.exNod) * fr[k], state.headYaw * fr[k], state.exRoll * fr[k], 'YXZ'))
+      // (with the gestures' own turn of the head: gestures.js)
+      _q.setFromEuler(new THREE.Euler((state.headPitch - state.exNod + state.gxPitch) * fr[k], (state.headYaw + state.gxYaw) * fr[k], (state.exRoll + state.gxRoll) * fr[k], 'YXZ'))
       // rotate about world axes through the body frame
       tmpQ.premultiply(_q)
       setQ(i, tmpQ)
@@ -1220,7 +1223,8 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
       const sw = _q.setFromUnitVectors(cur, d)
       // limit how far the eyes turn
       const ang = 2 * Math.acos(clamp(sw.w, -1, 1))
-      const lim = state.eyeLimit + 0.12 * glanceW
+      // (a head shake turns the head under eyes that stay on the keys)
+      const lim = state.eyeLimit + 0.12 * glanceW + 0.9 * Math.abs(state.gxYaw)
       if (ang > lim) sw.slerp(new THREE.Quaternion(), 1 - lim / ang)
       // world centre stays where the unturned eye had it
       const c0 = eyeCenterLocal[k].clone().applyQuaternion(q).add(wP[i])
@@ -1345,6 +1349,7 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
       i = j
     }
     analyseForm(on)
+    planGest()
     // Emphasis: loud chords pull the body toward their register (she leans
     // and turns into them), from a moment before they sound until a little
     // after; the piece's last chord most of all, held to the end.
@@ -1446,6 +1451,16 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
       hipMoves.push([a - 0.35, dir * (0.5 + 0.5 * hash(k, 5))])
     }
   }
+  // the expressive gestures (gestures.js), from the notes as the hands play
+  // them (their releases), the phrases, the energy and the MIDI's beats
+  let gest = null, beatsIn = null
+  function planGest() {
+    const notes = hands.notes
+    gest = notes.length && state.gestureStyle !== 'still' && state.gestureAmount > 0
+      ? planGestures(notes, { style: state.gestureStyle, amount: state.gestureAmount, beats: beatsIn, phrases, energyAt, shape: state.gestureShape, always: state.gestureAlways })
+      : null
+    hands.setGestures(gest)
+  }
   const isFree = t => { const i = Math.round(t * ER_HZ); return i >= 0 && i < free.length && free[i] === 1 }
   // the current weight move (smoothed over ~0.8 s around each phrase start)
   function hipMoveAt(t) {
@@ -1514,7 +1529,7 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
   // smooth noise from incommensurate sines (deterministic in song time)
   const wander = (t, s) => (Math.sin(t * 0.61 + s) + 0.6 * Math.sin(t * 1.37 + 2.1 * s) + 0.35 * Math.sin(t * 2.71 + 3.3 * s)) / 1.95
   // an underdamped spring per channel gives the torso some weight
-  const spr = { lean: [0, 0], side: [0, 0], turn: [0, 0], nod: [0, 0], roll: [0, 0], shrug: [0, 0], hip: [0, 0] }
+  const spr = { lean: [0, 0], side: [0, 0], turn: [0, 0], nod: [0, 0], roll: [0, 0], shrug: [0, 0], hip: [0, 0], gp: [0, 0], gy: [0, 0], gr: [0, 0], gb: [0, 0] }
   function spring(ch, target, dt, f = 1.6, z = 0.55) {
     const w = 2 * Math.PI * f, st = spr[ch], h = Math.min(dt, 1 / 30)
     st[1] += (w * w * (target - st[0]) - 2 * z * w * st[1]) * h
@@ -1527,12 +1542,22 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     const E = energyAt(t), A = accentAt(t), playing = state.playing
     // (after the last chord: everything settles, see body())
     const g = x * (playing ? 1 : 0.35) * (1 - (state.ending || 0))
+    // the gestures (gestures.js): the head's own moves, read from the score;
+    // a throw of the head after the last chord outlasts the ending a while
+    // (paused, she holds the gesture of that moment: it is a function of song time)
+    const G = gest ? gest.head(t) : null, gg = x * (1 - (state.ending || 0) ** 3)
+    state.gxPitch = spring('gp', G ? gg * G.pitch : 0, dt, 2.6, 0.55)
+    state.gxYaw = spring('gy', G ? gg * G.yaw : 0, dt, 3.4, 0.4)
+    state.gxRoll = spring('gr', G ? gg * G.roll : 0, dt, 3, 0.5)
+    state.gxBack = spring('gb', G ? gg * G.back : 0, dt, 1.4, 0.6)
+    state.gxLid = G ? gg * G.lid : 0
     // into the keys with the energy (back off in quiet passages), dips on accents
     // style: rock (forward / back), sway (side to side), nod (the head)
-    state.exLean = spring('lean', g * state.rock * (0.11 * (E - 0.45) + 0.07 * A + 0.03 * wander(t * 0.7, 1) - 0.06 * phraseEndAt(t)), dt, 1.1, 0.5)
+    state.exLean = spring('lean', g * state.rock * (0.11 * (E - 0.45) + 0.07 * A + 0.03 * wander(t * 0.7, 1) - 0.06 * phraseEndAt(t)) - 0.07 * state.gxBack, dt, 1.1, 0.5)
     // slow side-to-side sway, larger when the music is moving
     state.exSide = spring('side', g * state.sway * (0.03 + 0.04 * E) * wander(t * 0.35, 4), dt, 0.8, 0.6)
-    state.exTurn = spring('turn', g * state.sway * 0.05 * wander(t * 0.27, 7), dt, 0.8, 0.6)
+    // (the shoulders follow a head shake a little)
+    state.exTurn = spring('turn', g * state.sway * 0.05 * wander(t * 0.27, 7) + 0.12 * state.gxYaw, dt, 0.8, 0.6)
     // the head nods into accents and lags the torso (follow-through)
     state.exNod = spring('nod', g * state.nod * (0.09 * A + 0.04 * (E - 0.4) + 0.025 * wander(t * 0.9, 9)), dt, 2.2, 0.45)
     state.exRoll = spring('roll', g * (-0.6 * state.exSide + 0.04 * state.nod * wander(t * 0.5, 12)), dt, 1.2, 0.5)
@@ -1557,7 +1582,7 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     // breathing deepens with the phrase
     state.breathAmp = 1 + 1.2 * x * E
   }
-  Object.assign(state, { songT: 0, playing: false, exLean: 0, exSide: 0, exTurn: 0, exNod: 0, exRoll: 0, exShrug: 0, breathAmp: 1, hipRoll: 0, hipShift: 1, elbowLead: 1, posture: 0.5, reach: 1, rock: 1, sway: 1, nod: 1, glances: 1, gazeMode: 'music', blink: 0, lidDrop: 0, stand: 0, bowLean: 0, lookAt: null, lapRest: true, restAfter: 'lap' })
+  Object.assign(state, { songT: 0, playing: false, exLean: 0, exSide: 0, exTurn: 0, exNod: 0, exRoll: 0, exShrug: 0, gxPitch: 0, gxYaw: 0, gxRoll: 0, gxBack: 0, gxLid: 0, gestureStyle: 'natural', gestureAmount: 1, gestureShape: null, gestureAlways: false, breathAmp: 1, hipRoll: 0, hipShift: 1, elbowLead: 1, posture: 0.5, reach: 1, rock: 1, sway: 1, nod: 1, glances: 1, gazeMode: 'music', blink: 0, lidDrop: 0, stand: 0, bowLean: 0, lookAt: null, lapRest: true, restAfter: 'lap' })
 
   const LOOK = 0.4, _fw = v3(), _sd = v3(), TURN_R = 25   // s ahead the body watches for keys out of reach
   /** Posture from the hands: lean / turn toward them, further when out of reach. */
@@ -1704,6 +1729,12 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     /** the music as read from the notes (for the camera director) */
     music: { energyAt: t => energyAt(t), accentAt: t => accentAt(t), glanceAt: t => glanceAt(t) },
     setNotes: notes => { hands.setNotes(notes); analyse(notes) },
+    /** The piece's beat grid ([{ time, strength }], pedal/auto-pedal.js beatsFromMidi, or null to find it from the notes); before setNotes, or it plans the gestures again. */
+    setBeats(b) { beatsIn = b || null; if (hands.notes.length) planGest() },
+    /** Gesture style (gestures.js GESTURE_STYLES) and size: plans them again (a few ms). */
+    // (style: a name or { float: 0..2, ... }; shape: gestures.js GESTURE_SHAPE's fields to change; always: take every gesture the music allows, #058's drills)
+    setGestures({ style = state.gestureStyle, amount = state.gestureAmount, shape = state.gestureShape, always = state.gestureAlways } = {}) { Object.assign(state, { gestureStyle: style, gestureAmount: amount, gestureShape: shape, gestureAlways: always }); if (hands.notes.length) planGest() },
+    get gestures() { return gest },
     clear: () => hands.clear(),
     setPedals(una, sost, sus) { const k = 0.35; state.pedal[0] += ((una ? 1 : 0) - state.pedal[0]) * k; state.pedal[1] += ((sost ? 1 : 0) - state.pedal[1]) * k; state.pedal[2] += ((sus ? 1 : 0) - state.pedal[2]) * k },
     /** t: song time (s), dt: frame time */

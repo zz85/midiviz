@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Experiment #058 - Gestures</title>
+  <!--
+    Experiment #058 - Gestures. #032's pianist alone with her expressive
+    gestures (pianist/gestures.js): the hand floating up after a soft chord, the
+    flick after a loud one, the intake before a phrase, the head thrown back,
+    nods on the beat, head shakes, the tremble and the sink. A short drill for
+    each, looped, or any MIDI file; each gesture's rate and shape on sliders,
+    the planned gestures on a timeline, a reference video beside her in sync.
+    See pianist/research/02_gestures.md.
+  -->
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    } }
+  </script>
+  <script src="tonejs-midi.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #e8e2d8; font: 12px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif }
+    #view { position: fixed; left: 0; top: 0; right: 340px; bottom: 222px }
+    #view canvas { display: block; width: 100%; height: 100% }
+    #panel { position: fixed; top: 0; right: 0; width: 340px; bottom: 0; overflow-y: auto; background: #15120f; border-left: 1px solid #2b2620; padding: 10px 12px 40px; box-sizing: border-box }
+    #tl { position: fixed; left: 8px; right: 348px; bottom: 6px }
+    h1 { font-size: 14px; margin: 0 0 2px } h1 a { color: #b9a98c; text-decoration: none; font-weight: normal; font-size: 12px }
+    .sub { color: #998e7c; margin-bottom: 8px }
+    .sect { margin: 12px 0 5px; color: #c9b79a; font-weight: 600; text-transform: uppercase; font-size: 10.5px; letter-spacing: .06em }
+    .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap }
+    .row label { min-width: 74px; color: #bfb4a2 }
+    select, button, input[type=file] { background: #262119; color: #eee; border: 1px solid #3c352b; border-radius: 4px; padding: 3px 6px; font: inherit }
+    button { cursor: pointer } button:hover { background: #332c22 } button.on { background: #6b5531; border-color: #9c7f4e }
+    input[type=range] { flex: 1; min-width: 80px; accent-color: #c49a5a }
+    .val { width: 46px; text-align: right; color: #ddd; font-variant-numeric: tabular-nums }
+    .g { border: 1px solid #2b2620; border-radius: 6px; padding: 4px 6px; margin: 4px 0 }
+    .g summary { cursor: pointer; display: flex; align-items: center; gap: 6px; list-style: none }
+    .g summary::-webkit-details-marker { display: none }
+    .g summary i { width: 9px; height: 9px; border-radius: 2px; display: inline-block }
+    .g summary b { min-width: 74px }
+    .g summary input { max-width: 110px }
+    .g .shape .row label { min-width: 90px; padding-left: 14px; color: #a99d8a }
+    #status { position: fixed; left: 12px; top: 10px; color: #d9c9a8; background: rgba(0,0,0,.5); padding: 4px 8px; border-radius: 4px }
+    #status:empty { display: none }
+    #ref { position: fixed; left: 8px; top: 8px; width: 360px; display: none; background: #000; border: 1px solid #3c352b; border-radius: 6px; overflow: hidden }
+    #ref video { display: block; width: 100% }
+    #ref .bar { display: flex; gap: 6px; align-items: center; padding: 3px 6px; font-size: 11px; background: #15120f }
+    #now { position: fixed; right: 352px; top: 10px; color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; text-align: right }
+    .note { color: #8f8471; font-size: 11px; margin: 3px 0 }
+    body.shot #panel, body.shot #tl, body.shot #now, body.shot #status { display: none } body.shot #view { right: 0; bottom: 0 }
+  </style>
+</head>
+<body>
+  <div id="view"></div>
+  <div id="status">Loading…</div>
+  <div id="now"></div>
+  <div id="ref"><video id="refVideo" playsinline muted></video>
+    <div class="bar"><span>offset</span><input type="range" id="refOff" min="-30" max="30" step="0.05" value="0"><span class="val" id="refOffV">0 s</span><button id="refHere" title="Line the video up with her: pause both on the same moment, then press this">Sync here</button><button id="refMirror" title="Mirror the video">⇋</button><button id="refClose">✕</button></div>
+  </div>
+  <div id="tl"></div>
+  <div id="panel">
+    <h1>#058 Gestures <a href="README.md">← all experiments</a></h1>
+    <div class="sub">The pianist's expressive gestures, one at a time. The numbers are first guesses: line her up with a video and change them.</div>
+
+    <div class="sect">What she plays</div>
+    <div class="row"><select id="src" style="flex:1"></select><button id="openBtn" title="Open a MIDI file">Open…</button><input type="file" id="openFile" accept=".mid,.midi" hidden></div>
+    <div class="row"><button id="play" style="min-width:64px">▶ Play</button><span id="time" class="val" style="width:80px;text-align:left"></span>
+      <label style="min-width:0">Speed</label><select id="speed"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option><option value="0.1">0.1×</option></select>
+    </div>
+    <div class="row"><label><input type="checkbox" id="loop" checked> Loop</label><button id="loopG" title="Loop the gesture at the playhead (or the next one), a second either side">Loop this gesture</button><label><input type="checkbox" id="sound" checked> Sound</label></div>
+
+    <div class="sect">Style</div>
+    <div class="row"><label>Preset</label><select id="style" style="flex:1"></select></div>
+    <div class="row"><label>Gesture size</label><input type="range" id="amount" min="0" max="2" step="0.05" value="1"><span class="val" id="amountV"></span></div>
+    <div class="note">Each gesture: how often in a piece (0 never, 1 the style's full rate, 2 more and larger), ▶ its drill (always at the full rate), and its shape when you open it.</div>
+    <div id="gestures"></div>
+    <div class="row"><button id="resetShape">Reset shapes</button><button id="copyShape" title="Copy the shapes as JSON (for gestures.js GESTURE_SHAPE)">Copy shapes</button></div>
+
+    <div class="sect">Camera</div>
+    <div class="row" id="cams"></div>
+    <div class="row"><label><input type="checkbox" id="camAuto" checked> Each drill picks its camera</label></div>
+
+    <div class="sect">Reference video</div>
+    <div class="row"><input type="file" id="refFile" accept="video/*" style="flex:1"></div>
+    <div class="note">A clip of a pianist from your disk, shown over the top left and played with her: same play, pause, seek and speed. Pause both on the same moment and press Sync here.</div>
+
+    <div class="sect">Her</div>
+    <div class="row"><label>Hair</label><select id="hair"><option value="long01" selected>Long</option><option value="ponytail01">Ponytail</option><option value="bob01">Bob</option><option value="braid01">Braid</option></select><label><input type="checkbox" id="hairSim" checked> Simulated</label></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three'
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+    import { SoundFontEngine } from './soundfont-engine/src/index.js'
+    import { midiToSchedule } from './notation3d/midi-score.js'
+    import { applyAutoPedal, beatsFromMidi } from './pedal/auto-pedal.js'
+    import { assignHands, DEFAULT_HAND_MODE } from './fingering/hands.js'
+    import { fingerPiece } from './fingering/fingering.js'
+    import { buildGrandPiano, LOW, HIGH } from './concertstage/concert-grand.js'
+    import { loadCharacter } from './pianist/character.js'
+    import { createRig } from './pianist/rig.js'
+    import { createDress } from './pianist/dress.js'
+    import { createMeshHair } from './pianist/hair-mesh.js'
+    import { createShoes } from './pianist/shoes.js'
+    import { createLook } from './pianist/look.js'
+    import { fingeringHandSize } from './pianist/hand-size.js'
+    import { GESTURE_STYLES, GESTURE_STYLE_NAMES, GESTURE_SHAPE, GESTURE_KINDS, GESTURE_LABELS } from './pianist/gestures.js'
+    import { createGestureTimeline, GESTURE_COLORS } from './pianist/gesture-timeline.js'
+    import { DRILLS, drillSong } from './pianist/gesture-drills.js'
+
+    const $ = id => document.getElementById(id)
+    const params = new URLSearchParams(location.search)
+    const SHOT = params.has('shot')
+    if (SHOT) document.body.classList.add('shot')
+    const setStatus = m => { $('status').textContent = m || '' }
+
+    // ── Scene: #032's stage light, the grand, a dark floor ────────────────
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT })
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.toneMapping = THREE.AgXToneMapping
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap
+    $('view').appendChild(renderer.domElement)
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x050403)
+    const camera = new THREE.PerspectiveCamera(34, 1, 2, 6000)
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enableDamping = true; controls.dampingFactor = 0.08
+    function resize() { const r = $('view').getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix() }
+    addEventListener('resize', resize)
+    const piano = buildGrandPiano({ mirror: false })
+    scene.add(piano.root); piano.setFinish('ebony'); piano.setLid('full')
+    piano.bench.position.z = 47
+    piano.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
+    const SEAT_Y = 55.4
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(700, 64), new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.6 }))
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor)
+    const spotAt = (c, i, p, t, angle, shadow) => { const l = new THREE.SpotLight(c, i, 0, angle, 0.85, 0); l.position.set(...p); l.target.position.set(...t); if (shadow) { l.castShadow = true; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -0.0002; l.shadow.normalBias = 0.06 } scene.add(l, l.target); return l }
+    spotAt(0xffd2a0, 4.2, [-170, 520, 260], [0, 85, 10], 0.3, true)
+    spotAt(0xffd9b8, 1.8, [60, 330, -140], [0, 120, 30], 0.32, true)
+    spotAt(0xffe6c8, 4, [-60, 300, 380], [0, 125, 35], 0.25)
+    spotAt(0xffe2c0, 3, [120, 460, -560], [-10, 95, -80], 0.42)
+    spotAt(0xfff0e0, 1, [40, 260, 320], [0, 74, -10], 0.5)
+    scene.add(new THREE.HemisphereLight(0x8c7a66, 0x100c08, 0.35))
+
+    // ── The pianist ───────────────────────────────────────────────────────
+    setStatus('Loading the pianist…')
+    const ch = await loadCharacter(new URL('./pianist/assets/', import.meta.url).href)
+    scene.add(ch.group)
+    const rig = createRig(ch, { seat: new THREE.Vector3(0, SEAT_Y + 8.6, 44) })
+    rig.state.gazeMode = 'music'; rig.state.glances = 0.6
+    rig.update(0, 1 / 60); ch.group.updateMatrixWorld(true)
+    const look = createLook(ch)
+    const dress = createDress(ch, rig, { seatY: SEAT_Y, bench: piano.bench, length: 'midi', skirt: 'fitted', color: '#1f2a44' })
+    scene.add(dress.object); rig.state.restCover = dress.object
+    const shoes = createShoes(ch, {}); scene.add(shoes.object)
+    let hair = null
+    async function setHair(style) {
+      const next = await createMeshHair(ch, style, { color: '#a8844f' })
+      hair?.dispose(); hair = next; scene.add(hair.object)
+      hair.simulate = $('hairSim').checked && params.get('hairsim') !== '0'
+      hair.settle?.(1)
+    }
+    $('hair').value = params.get('hair') || 'long01'
+    $('hairSim').checked = params.get('hairsim') !== '0'
+    await setHair($('hair').value)
+    $('hair').onchange = () => setHair($('hair').value)
+    $('hairSim').onchange = () => { if (hair) hair.simulate = $('hairSim').checked }
+    const wardrobe = dt => { ch.update?.(dt); hair?.update(dt); dress.update(dt); shoes.update?.(dt); look.update() }
+
+    // ── Sound: #057's modal Steinway (150 kB) ───────────────────────────
+    const engine = new SoundFontEngine({ backend: 'modal-piano' })
+    let soundReady = false, soundLoading = null
+    const ensureSound = () => (soundLoading ??= engine.loadSoundFont('modal-piano').then(() => { soundReady = true }).catch(e => console.warn('sound', e)))
+    const unlock = () => { ensureSound(); engine.resume?.(); engine.audioContext?.resume?.() }
+
+    // ── The piece: a drill or a MIDI file, fingered, then played by the rig ─
+    for (const [k, l] of [['', 'Drills (one gesture, looped)']]) $('src').append(Object.assign(document.createElement('optgroup'), { label: l }))
+    const drillsGroup = $('src').lastChild
+    for (const k of GESTURE_KINDS) drillsGroup.append(new Option(DRILLS[k].label, 'drill:' + k))
+    const pieces = Object.assign(document.createElement('optgroup'), { label: 'Pieces' })
+    for (const [f, l] of [['Prelude1.mid', 'Bach: Prelude in C (WTC I)'], ['midis/liz_rhap02.mid', 'Liszt: Hungarian Rhapsody No. 2'], ['midis/deb_arabesque_1.mid', 'Debussy: Arabesque No. 1'], ['midis/chpn_op27_2.mid', 'Chopin: Nocturne Op. 27 No. 2'], ['midis/appass_3.mid', 'Beethoven: Appassionata, III'], ['midis/liszt_s172_1_consolation.mid', 'Liszt: Consolation No. 1']]) pieces.append(new Option(l, f))
+    $('src').append(pieces)
+
+    const clock = { t: 0, playing: false, speed: 1, loopA: 0, loopB: Infinity }
+    let song = null, drill = null, fingerJob = 0
+    function newFingerWorker() {
+      const url = new URL('./fingering/fingering.js', import.meta.url).href
+      const src = `import { fingerPiece } from ${JSON.stringify(url)}
+        onmessage = e => { const r = fingerPiece(e.data.notes, { handSize: e.data.handSize }); postMessage(r.notes.map(n => [n.hand, n.finger || 0, n.release, n.shared])) }`
+      return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' })
+    }
+    async function fingerRows(notes) {
+      const input = notes.map(n => ({ pitch: n.midi, on: n.time, off: n.time + n.duration, velocity: n.velocity, ...(n.hand ? { hand: n.hand } : {}) }))
+      const handSize = fingeringHandSize(ch, rig)
+      // a drill's few notes here; a piece in a worker
+      if (notes.length < 200) return fingerPiece(input, { handSize }).notes.map(n => [n.hand, n.finger || 0, n.release, n.shared])
+      const w = newFingerWorker()
+      return new Promise(res => { w.onmessage = e => { w.terminate(); res(e.data) }; w.postMessage({ notes: input, handSize }) })
+    }
+    async function loadSource(v) {
+      const job = ++fingerJob
+      allOff()
+      let s
+      if (v.startsWith('drill:')) { drill = v.slice(6); s = drillSong(drill) }
+      else {
+        drill = null
+        setStatus('Loading ' + v + '…')
+        const midi = new Midi(await (v instanceof ArrayBuffer ? v : (await fetch(v)).arrayBuffer()))
+        s = midiToSchedule(midi)
+        s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= LOW && n.midi <= HIGH)
+        s.duration = s.notes.reduce((m, n) => Math.max(m, n.time + n.duration), 0) + 2
+        s.beats = beatsFromMidi(midi)
+        assignHands(s.notes, s.trackNames, DEFAULT_HAND_MODE)
+        applyAutoPedal(s, { beats: s.beats })
+      }
+      setStatus(drill ? '' : 'Fingering…')
+      const rows = await fingerRows(s.notes)
+      if (job !== fingerJob) return
+      song = s
+      const out = s.notes.map((n, i) => { const [h, f, rel, sh] = rows[i]; return { pitch: n.midi, on: n.time, off: n.time + n.duration, release: rel, hand: h, finger: f, velocity: n.velocity, ...(sh ? { shared: sh } : {}) } })
+      applyGestures(false)
+      rig.setBeats(s.beats)
+      rig.setNotes(out)
+      clock.loopA = 0; clock.loopB = Infinity
+      seek(drill ? 0 : Math.min(clock.t, s.duration))
+      if (drill && $('camAuto').checked) setCam(DRILL_CAM[drill])
+      setStatus('')
+      const q = new URLSearchParams(location.search)
+      if (drill) { q.set('drill', drill); q.delete('song') } else if (typeof v === 'string') { q.set('song', v); q.delete('drill') }
+      history.replaceState(null, '', '?' + q)
+    }
+    $('src').onchange = () => loadSource($('src').value)
+    $('openBtn').onclick = () => $('openFile').click()
+    $('openFile').onchange = async () => { const f = $('openFile').files[0]; if (f) loadSource(await f.arrayBuffer()) }
+
+    // ── Gestures: style, rates, shapes ──────────────────────────────────
+    for (const [k, l] of Object.entries(GESTURE_STYLE_NAMES)) $('style').append(new Option(l, k))
+    $('style').append(new Option('Custom (the sliders below)', 'custom'))
+    const rates = { ...GESTURE_STYLES.romantic }, shape = JSON.parse(JSON.stringify(GESTURE_SHAPE))
+    const SHAPE_UI = {
+      float: { height: [0, 30, 0.5, 'cm'], palm: [0, 90, 1, '°'], wrist: [0, 45, 1, '°'], open: [0, 1, 0.05, ''], hold: [0.4, 2, 0.05, '×'] },
+      flick: { height: [0, 20, 0.5, 'cm'], palm: [0, 40, 1, '°'], rise: [0.05, 0.4, 0.01, 's'] },
+      intake: { angle: [0, 20, 0.5, '°'], lead: [0.15, 0.9, 0.01, 's'] },
+      throw: { angle: [0, 35, 0.5, '°'], hold: [0.4, 2, 0.05, '×'] },
+      beatNod: { angle: [0, 8, 0.1, '°'] },
+      shake: { angle: [0, 35, 0.5, '°'], swings: [2, 8, 1, ''], decay: [0.6, 1, 0.01, '×'] },
+      tremble: { angle: [0, 5, 0.1, '°'], hz: [1, 5, 0.1, 'Hz'] },
+      sink: { angle: [0, 15, 0.5, '°'] },
+    }
+    const SHAPE_NAMES = { height: 'Height', palm: 'Palm turn', wrist: 'Wrist lead', open: 'Fingers open', hold: 'Length', rise: 'Rise time', angle: 'Angle', lead: 'Lead', swings: 'Swings', decay: 'Each smaller', hz: 'Rate' }
+    const fmtV = (v, u) => (Math.abs(v) < 10 && u !== '' ? (+v).toFixed(u === 's' ? 2 : 1) : (+v).toFixed(u === '' || u === '×' ? 2 : 0)).replace(/\.0+$/, '') + (u && u !== '×' ? ' ' + u : u)
+    const rateEls = {}, shapeEls = {}
+    for (const k of GESTURE_KINDS) {
+      const d = document.createElement('details'); d.className = 'g'
+      d.innerHTML = `<summary><i style="background:${GESTURE_COLORS[k]}"></i><b>${GESTURE_LABELS[k]}</b><input type="range" min="0" max="2" step="0.05"><span class="val"></span><button title="Play its drill">▶</button></summary><div class="shape"></div>`
+      const [r] = d.querySelectorAll('summary input'), rv = d.querySelector('summary .val')
+      rateEls[k] = { r, rv }
+      r.oninput = () => { rates[k] = +r.value; rv.textContent = (+r.value).toFixed(2); $('style').value = 'custom'; applyGestures() }
+      d.querySelector('summary button').onclick = e => { e.preventDefault(); $('src').value = 'drill:' + k; loadSource('drill:' + k).then(() => play(true)) }
+      for (const [f, [a, b, st, u]] of Object.entries(SHAPE_UI[k])) {
+        const row = document.createElement('div'); row.className = 'row'
+        row.innerHTML = `<label>${SHAPE_NAMES[f]}</label><input type="range" min="${a}" max="${b}" step="${st}"><span class="val"></span>`
+        const inp = row.querySelector('input'), val = row.querySelector('.val')
+        shapeEls[k + '.' + f] = { inp, val, u }
+        inp.oninput = () => { shape[k][f] = +inp.value; val.textContent = fmtV(inp.value, u); applyGestures() }
+        d.querySelector('.shape').append(row)
+      }
+      $('gestures').append(d)
+    }
+    function showSliders() {
+      for (const k of GESTURE_KINDS) { rateEls[k].r.value = rates[k]; rateEls[k].rv.textContent = (+rates[k]).toFixed(2) }
+      for (const [key, { inp, val, u }] of Object.entries(shapeEls)) { const [k, f] = key.split('.'); inp.value = shape[k][f]; val.textContent = fmtV(shape[k][f], u) }
+      $('amountV').textContent = (+$('amount').value).toFixed(2) + '×'
+    }
+    $('style').onchange = () => { if ($('style').value !== 'custom') Object.assign(rates, GESTURE_STYLES[$('style').value]); showSliders(); applyGestures() }
+    $('amount').oninput = () => { showSliders(); applyGestures() }
+    $('resetShape').onclick = () => { Object.assign(shape, JSON.parse(JSON.stringify(GESTURE_SHAPE))); showSliders(); applyGestures() }
+    $('copyShape').onclick = () => navigator.clipboard?.writeText(JSON.stringify(shape, null, 2)).then(() => setStatus('Shapes copied'), () => {}).finally(() => setTimeout(() => setStatus(''), 1500))
+    // a drill plans its gesture alone, wherever its music allows it (always); a piece, the style
+    let replanTimer = 0
+    function applyGestures(later = true) {
+      const go = () => {
+        const style = drill ? { [drill]: 1 } : { ...rates }
+        rig.setGestures({ style, amount: +$('amount').value, shape, always: !!drill })
+      }
+      clearTimeout(replanTimer)
+      if (later) replanTimer = setTimeout(go, 60); else go()
+    }
+    $('style').value = GESTURE_STYLES[params.get('gest')] ? params.get('gest') : 'romantic'
+    Object.assign(rates, GESTURE_STYLES[$('style').value])
+    if (params.has('gestamt')) $('amount').value = params.get('gestamt')
+    showSliders()
+
+    // ── Camera: views for each kind of gesture ───────────────────────────
+    const CAMS = {
+      hands: { label: 'Hands', pos: [-150, 118, -20], target: [8, 90, 8], fov: 34 },
+      side: { label: 'Side', pos: [310, 128, 60], target: [0, 102, 28], fov: 30 },
+      face: { label: 'Face', pos: [-12, 106, -34], target: [0, 125, 32], fov: 28 },
+      head: { label: 'Head and shoulders', pos: [-70, 135, -75], target: [0, 115, 30], fov: 30 },
+      wide: { label: 'Wide', pos: [-260, 190, -210], target: [0, 92, 20], fov: 34 },
+      back: { label: 'Behind', pos: [40, 170, 250], target: [0, 110, 20], fov: 32 },
+    }
+    const DRILL_CAM = { float: 'hands', flick: 'hands', intake: 'head', throw: 'side', beatNod: 'head', shake: 'face', tremble: 'face', sink: 'side' }
+    let camAnim = null
+    function setCam(k, now = false) {
+      const c = CAMS[k]; if (!c) return
+      for (const b of $('cams').children) b.classList.toggle('on', b.dataset.k === k)
+      const to = { pos: new THREE.Vector3(...c.pos), target: new THREE.Vector3(...c.target), fov: c.fov }
+      if (now) { camera.position.copy(to.pos); controls.target.copy(to.target); camera.fov = to.fov; camera.updateProjectionMatrix(); camAnim = null; return }
+      camAnim = { from: { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov }, to, u: 0 }
+    }
+    for (const [k, c] of Object.entries(CAMS)) { const b = document.createElement('button'); b.textContent = c.label; b.dataset.k = k; b.onclick = () => setCam(k); $('cams').append(b) }
+
+    // ── Time, keys and sound ─────────────────────────────────────────────
+    const held = new Map()
+    function allOff() { for (const m of held.keys()) { piano.noteOff(m); engine.noteOff(m) } held.clear(); piano.setSustain(false); sustain = false }
+    let sustain = false, ccIdx = 0
+    const KEY_LEAD = 0.03
+    // the keys down at t, and the sound, on the frame's clock
+    function drive(t0, t1) {
+      if (!song) return
+      if (t1 < t0 || t1 - t0 > 0.5) {
+        allOff()
+        for (const n of song.notes) if (n.time <= t1 && n.time + n.duration > t1) { piano.noteOn(n.midi, n.velocity); held.set(n.midi, n) }
+        ccIdx = 0; for (const c of song.controlChanges || []) { if (c.time > t1) break; if (c.controller === 64) sustain = c.value >= 64; ccIdx++ }
+        piano.setSustain(sustain); return
+      }
+      const snd = $('sound').checked && soundReady && clock.playing
+      for (const [m, n] of held) if (n.time + n.duration <= t1) { piano.noteOff(m); if (snd) engine.noteOff(m); held.delete(m) }
+      for (const n of song.notes) {
+        if (n.time > t1) break
+        if (n.time > t0) { if (held.has(n.midi)) { piano.noteOff(n.midi); if (snd) engine.noteOff(n.midi) } piano.noteOn(n.midi, n.velocity); held.set(n.midi, n); if (snd) engine.noteOn(n.midi, n.velocity) }
+      }
+      const ccs = song.controlChanges || []
+      while (ccIdx < ccs.length && ccs[ccIdx].time <= t1) { const c = ccs[ccIdx++]; if (c.controller === 64) { sustain = c.value >= 64; piano.setSustain(sustain); if (snd) engine.controlChange(0, 64, c.value) } }
+      rig.setPedals(false, false, sustain)
+    }
+    const loopEnd = () => Math.min(clock.loopB, song?.duration ?? Infinity)
+    function seek(t) {
+      clock.t = Math.max(0, t)
+      // she settles into the moment: the last 1.5 s played at 60 fps (her springs, the hair)
+      for (let i = 90; i >= 0; i--) { const tt = clock.t - i / 60; rig.update(Math.max(0, tt), 1 / 60); ch.group.updateMatrixWorld(true); if (i < 30) wardrobe(1 / 60) }
+      drive(-1, clock.t + KEY_LEAD)
+      if (ref.ready) ref.video.currentTime = Math.max(0, clock.t + ref.off)
+    }
+    function play(on = !clock.playing) {
+      if (on) unlock()
+      clock.playing = on
+      $('play').textContent = on ? '❚❚ Pause' : '▶ Play'
+      if (!on) { for (const m of held.keys()) engine.noteOff(m) }
+      if (ref.ready) { ref.video.playbackRate = clock.speed; if (on) { ref.video.currentTime = Math.max(0, clock.t + ref.off); ref.video.play().catch(() => {}) } else ref.video.pause() }
+    }
+    $('play').onclick = () => play()
+    addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); play() } })
+    $('speed').onchange = () => { clock.speed = +$('speed').value; if (ref.ready) ref.video.playbackRate = clock.speed }
+    $('loopG').onclick = () => {
+      const ev = rig.gestures?.events || [], t = clock.t
+      const e = ev.find(e => t >= e.t && t <= e.end) || ev.find(e => e.t > t) || ev[0]
+      if (!e) return
+      clock.loopA = Math.max(0, e.t - 1); clock.loopB = e.end + 1; $('loop').checked = true
+      seek(clock.loopA); play(true)
+    }
+
+    // ── The reference video ──────────────────────────────────────────────
+    const ref = { video: $('refVideo'), ready: false, off: 0, mirror: false }
+    $('refFile').onchange = () => {
+      const f = $('refFile').files[0]; if (!f) return
+      ref.video.src = URL.createObjectURL(f); ref.ready = true; $('ref').style.display = 'block'
+      ref.video.currentTime = Math.max(0, clock.t + ref.off)
+    }
+    $('refOff').oninput = () => { ref.off = +$('refOff').value; $('refOffV').textContent = ref.off.toFixed(2) + ' s'; if (ref.ready) ref.video.currentTime = Math.max(0, clock.t + ref.off) }
+    $('refHere').onclick = () => { ref.off = ref.video.currentTime - clock.t; $('refOff').value = ref.off; $('refOffV').textContent = ref.off.toFixed(2) + ' s' }
+    $('refMirror').onclick = () => { ref.mirror = !ref.mirror; ref.video.style.transform = ref.mirror ? 'scaleX(-1)' : '' }
+    $('refClose').onclick = () => { ref.video.pause(); ref.ready = false; $('ref').style.display = 'none' }
+
+    // ── The timeline ─────────────────────────────────────────────────────
+    const tl = createGestureTimeline({ parent: $('tl'), plan: () => rig.gestures, time: () => clock.t, duration: () => song?.duration ?? 1, seek: t => { seek(t) } })
+
+    // ── Frame loop ───────────────────────────────────────────────────────
+    let lastNow = performance.now()
+    const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
+    let fixedT = null
+    function frame() {
+      const nowMs = performance.now(), dt = Math.min((nowMs - lastNow) / 1000, 1 / 20); lastNow = nowMs
+      if (fixedT == null && song && clock.playing) {
+        const t0 = clock.t
+        clock.t += dt * clock.speed
+        if (clock.t >= loopEnd()) {
+          if ($('loop').checked) { allOff(); clock.t = clock.loopA; drive(-1, clock.t + KEY_LEAD); if (ref.ready) ref.video.currentTime = Math.max(0, clock.t + ref.off) }
+          else { clock.t = loopEnd(); play(false) }
+        } else drive(t0 + KEY_LEAD, clock.t + KEY_LEAD)
+      }
+      piano.update(dt)
+      rig.update(clock.t, dt)
+      ch.group.updateMatrixWorld(true)
+      wardrobe(dt)
+      if (camAnim) {
+        camAnim.u = Math.min(1, camAnim.u + dt / 0.7); const u = THREE.MathUtils.smootherstep(camAnim.u, 0, 1)
+        camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, u); controls.target.lerpVectors(camAnim.from.target, camAnim.to.target, u)
+        camera.fov = THREE.MathUtils.lerp(camAnim.from.fov, camAnim.to.fov, u); camera.updateProjectionMatrix()
+        if (camAnim.u >= 1) camAnim = null
+      }
+      controls.update()
+      renderer.render(scene, camera)
+      $('time').textContent = song ? `${fmt(clock.t)} / ${fmt(song.duration)}` : ''
+      const now = (rig.gestures?.events || []).filter(e => clock.t >= e.t && clock.t <= e.end).map(e => GESTURE_LABELS[e.kind] + (e.side ? ' (' + e.side + ')' : ''))
+      $('now').textContent = now.join(' · ')
+      if (!SHOT) tl.draw()
+    }
+
+    resize()
+    setCam(CAMS[params.get('cam')] ? params.get('cam') : 'wide', true)
+    const first = params.get('song') || (DRILLS[params.get('drill')] ? 'drill:' + params.get('drill') : 'drill:float')
+    if ([...$('src').options].some(o => o.value === first)) $('src').value = first
+    await loadSource(first)
+    if (params.has('t')) seek(+params.get('t'))
+    if (CAMS[params.get('cam')]) setCam(params.get('cam'), true)
+    renderer.setAnimationLoop(frame)
+    // headless: hold her at song time t (settled), for stills and checks
+    window.__g = { rig, clock, seek, play, setCam, loadSource, get song() { return song }, hold(t) { fixedT = t; seek(t); fixedT = t }, release() { fixedT = null } }
+    setStatus('')
+  </script>
+</body>
+</html>

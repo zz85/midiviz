@@ -15,6 +15,7 @@ import * as THREE from 'three'
 import { solveFinger } from '../fingering/hands3d.js'
 import { buildMotion, KEY, LEAP, restOffset } from '../fingering/motion.js'
 import { planStrokes, velocityRange } from './stroke.js'
+import { withGestures } from './gestures.js'
 import { keyX, isBlack, LOW, HIGH, WHITE_W } from '../fingering/keyboard.js'
 import { markCrossings, crossOver } from '../fingering/fingering.js'
 
@@ -156,6 +157,8 @@ export function createHandDriver(side, dims) {
   // the wrist stroke (pianist/stroke.js): knuckle lift and wrist tilt over
   // the song; ptot = the crossing pitch plus the stroke's tilt
   let stroke = null, lift = 0, ptot = 0
+  // a gesture's opening of the free fingers (gestures.js: 0 curled .. 1 uncurled)
+  let open = 0
   // an override of the wrist's height over the song (pianist/overrides.js, drawn in the studio): cm added at song time t
   let liftOver = null
   // forearm rotation (roll about the hand's long axis, through the middle
@@ -568,7 +571,7 @@ export function createHandDriver(side, dims) {
   let lastPose = null, lastT = 0
   function update(pose, dt, t) {
     lastPose = pose; lastT = t
-    if (!pose) { visible = false; pitch = 0; depth = 0; rise = 0; lift = 0; ptot = 0; hroll = 0; elbow = null; return }
+    if (!pose) { visible = false; pitch = 0; depth = 0; rise = 0; lift = 0; ptot = 0; hroll = 0; open = 0; elbow = null; return }
     pitch += (pitchGoal - pitch) * Math.min(1, dt / (pitchGoal > pitch ? 0.05 : 0.12))
     depth += (depthGoal - depth) * Math.min(1, dt / 0.08)
     if (Math.abs(depth) < 0.02 && !depthGoal) depth = 0
@@ -586,11 +589,12 @@ export function createHandDriver(side, dims) {
       ptot = THREE.MathUtils.clamp(pitch + (st ? st[1] : 0), -0.5, 1.1)
       // the forearm's rotation, planned from the fingering (stroke.js)
       hroll = st ? st[2] : pressRoll(tips, dt)
+      open = st ? st[4] || 0 : 0
       hand.x = tr[0]; hand.z = tr[1]; hand.yaw = tr[2]; hand.y = fit.y + lift; hand.init = true
       slide.set(tr[3], tr[4], tr[5])
     } else {
       // live (or outside the baked song): smooth as it plays
-      lift = 0; ptot = pitch
+      lift = 0; ptot = pitch; open = 0
       hroll = pressRoll(tips, dt)
       if (!hand.init) { Object.assign(hand, fit, { init: true }) }
       const k = Math.min(1, dt * 14)
@@ -677,7 +681,8 @@ export function createHandDriver(side, dims) {
         z = r[1] + THREE.MathUtils.clamp(z - r[1], -box[2], box[2])
         // a relaxed finger reaches forward from its knuckle in a gentle curve;
         // a tip pulled in close under the knuckle makes it stand up hooked
-        if (f > 1) z = Math.min(z, d.base[2] - REACH[f])
+        // (further out as a gesture opens the hand)
+        if (f > 1) z = Math.min(z, d.base[2] - REACH[f] - 1.6 * open)
       }
       // (a free finger rides up with the hand when the stroke lifts it)
       // (a free finger rides with its knuckle as the forearm rolls)
@@ -689,7 +694,8 @@ export function createHandDriver(side, dims) {
       // a lifted finger stays curled: its tip never rises to knuckle height
       // (one rising for its own note may lift higher, raised from the knuckle
       // like a real finger: up to ~2 cm more)
-      if (!held[f - 1]) y = Math.min(y, hand.y + slide.y + knuckleUp(d) - (f === 1 ? 2.6 : 4.3 - Math.min(2.1, t.lift || 0)))
+      // (a gesture's open hand: the fingers nearly straight, the tips up toward the knuckles)
+      if (!held[f - 1]) y = Math.min(y, hand.y + slide.y + knuckleUp(d) - (f === 1 ? 2.6 - 0.8 * open : 4.3 - Math.max(Math.min(2.1, t.lift || 0), 2.6 * open)))
       lx.push(x); lz.push(z); ty.push(y)
     }
     // a free finger's sideways turn from its neutral direction is limited
@@ -946,7 +952,9 @@ export function createHandsDriver(dims) {
     while (lo < hi) { const m = (lo + hi) >> 1; if (a[m].end <= t) lo = m + 1; else hi = m }
     return a[lo] || null
   }
-  const plan = () => { for (const d of [L, R]) d.setStroke(own.length ? planStrokes(own.filter(n => n.hand === d.side), { ...strokeOpts, velRange: velocityRange(own) }) : null) }
+  // expressive gestures over the strokes (gestures.js; rig.js plans them with the phrases)
+  let gestures = null
+  const plan = () => { for (const d of [L, R]) d.setStroke(own.length ? withGestures(planStrokes(own.filter(n => n.hand === d.side), { ...strokeOpts, velRange: velocityRange(own) }), gestures, d.side) : null) }
   return {
     L, R,
     strokeOpts,
@@ -955,6 +963,9 @@ export function createHandsDriver(dims) {
     get notes() { return own },
     /** Change the stroke settings (re-plans the strokes only, a few ms). */
     setStrokeOpts(o) { Object.assign(strokeOpts, o); plan() },
+    /** The expressive gestures (gestures.js planGestures), or null: re-plans the strokes only. */
+    setGestures(g) { gestures = g; plan() },
+    get gestures() { return gestures },
     /** The studio's curves (pianist/overrides.js): each wrist's lift from them. */
     setOverrides(ov) { L.setLiftOverride(ov ? t => ov.at('liftL', t) : null); R.setLiftOverride(ov ? t => ov.at('liftR', t) : null) },
     setNotes(notes) {
