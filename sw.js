@@ -10,11 +10,13 @@
 //   updates show at once; the cached copy is the offline fallback. (A MIDI file
 //   is small, and the score and liner notes that follow it are JSON: a cached old
 //   copy of a song played against new notes of it goes out of step.)
-//   A cached asset is checked once per worker lifetime with a HEAD request
-//   and fetched again if its size changed.
+//   A cached asset is checked once per worker lifetime with a HEAD request,
+//   before it is served, and fetched again if its size changed: a rebuilt
+//   .bin served from the cache beside its new (network-first) .json is read
+//   past its end, and the pianist loads without her body or clothes.
 // Range requests and non-GET requests go straight to the network.
 
-const ASSETS = 'midiviz-assets-v2'   // (the same name keeps what's cached; bump to drop it. v2: #047 rebuilt pianist/assets/character.bin, and a cached old .bin with the new .json fails to load)
+const ASSETS = 'midiviz-assets-v3'   // (the same name keeps what's cached; bump to drop it. v2: #047 rebuilt pianist/assets/character.bin, and a cached old .bin with the new .json fails to load; v3: rebuilt again with the community parts (de3df07), the same failure)
 const CODE = 'midiviz-code-v1'
 const ASSET_RE = /\.(sf2|sf3|bin|glb|gltf|vrm|png|jpe?g|webp|ktx2|wasm|hdr|exr|ogg|mp3|wav|woff2?)$/i
 const CDN_RE = /^https:\/\/cdn\.jsdelivr\.net\/npm\/[^/]+@\d/   // versioned: immutable
@@ -40,9 +42,10 @@ async function cacheFirst(req) {
   const cache = await caches.open(ASSETS)
   const hit = await cache.match(req)
   if (hit) {
-    // once in a while, in the background: has the file changed size? (a cheap
-    // HEAD; GitHub Pages' ETags change on every deploy, so they can't tell)
-    if (!checked.has(req.url) && !CDN_RE.test(req.url)) { checked.add(req.url); revalidate(cache, req, hit) }
+    // once per worker lifetime, before serving it: has the file changed size?
+    // (a cheap HEAD, given 4 s; GitHub Pages' ETags change on every deploy, so
+    // they can't tell)
+    if (!checked.has(req.url) && !CDN_RE.test(req.url)) { checked.add(req.url); return (await revalidate(cache, req, hit)) || hit }
     return hit
   }
   const res = await fetch(req)
@@ -51,10 +54,10 @@ async function cacheFirst(req) {
 }
 async function revalidate(cache, req, hit) {
   try {
-    const h = await fetch(req.url, { method: 'HEAD', cache: 'no-store' })
+    const h = await fetch(req.url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(4000) })
     const n = h.headers.get('content-length'), m = hit.headers.get('content-length')
-    if (h.ok && n && m && n !== m) { const r = await fetch(req.url, { cache: 'no-store' }); if (r.ok) await cache.put(req, r) }
-  } catch { /* offline */ }
+    if (h.ok && n && m && n !== m) { const r = await fetch(req.url, { cache: 'no-store' }); if (r.ok) { await cache.put(req, r.clone()); return r } }
+  } catch { /* offline: the cached copy */ }
 }
 
 async function networkFirst(req) {
