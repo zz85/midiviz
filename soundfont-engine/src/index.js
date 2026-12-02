@@ -12,4 +12,5 @@ export { WavetablePianoBackend } from './backends/wavetable.js';
 export { PhysicalPianoBackend } from './backends/physical-piano.js';
 export { ModalPianoBackend } from './backends/modal-piano.js';
 export { DussekBackend, dussekInstruments, dussekInstrumentId, DUSSEK_SOUNDS } from './backends/dussek.js';
+export { SamplerBackend, SAMPLER_SOUNDS } from './backends/sampler.js';
 export { BaseBackend } from './backends/base.js';

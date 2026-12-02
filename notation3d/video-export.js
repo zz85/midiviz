@@ -137,6 +137,25 @@ class OfflineSynth {
 			}
 			return new OfflineSynth(synth, schedule)
 		}
+		// 'sampler:<folder>': a sample bank (sampler/), such as the Upright Piano KW, stereo, on this thread
+		if (soundfonts.length === 1 && /^sampler:/.test(soundfonts[0])) {
+			const { SamplerCore, softLimit } = await import(new URL('../sampler/sampler-core.js', import.meta.url))
+			const { loadBank, samplerPath } = await import(new URL('../sampler/bank.js', import.meta.url))
+			const core = new SamplerCore(SAMPLE_RATE, await loadBank(samplerPath(soundfonts[0])))
+			let gain = volume, L = new Float32Array(4096), R = new Float32Array(4096), out = new Float32Array(8192)
+			const synth = {
+				note_on: (ch, k, v) => core.noteOn(k, v), note_off: (ch, k) => core.noteOff(k),
+				control_change: (ch, cc, v) => { if (cc === 7) gain = v / 110; else core.controlChange(cc, v) },
+				program_change: () => {}, all_sound_off: () => core.allSoundOff(), free: () => {},
+				render: n => {
+					if (L.length < n) { L = new Float32Array(n); R = new Float32Array(n); out = new Float32Array(2 * n) }
+					L.fill(0, 0, n); R.fill(0, 0, n); core.render(L, R, n); softLimit(L, R, n)
+					for (let i = 0; i < n; i++) { out[2 * i] = L[i] * gain; out[2 * i + 1] = R[i] * gain }
+					return out.subarray(0, 2 * n)
+				},
+			}
+			return new OfflineSynth(synth, schedule)
+		}
 		const mod = await import(`${vendorPath}/oxisynth/oxisynth.js`)
 		await mod.default()
 		const synth = new mod.OxiSynthRaw(SAMPLE_RATE)

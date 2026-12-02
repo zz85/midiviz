@@ -518,7 +518,7 @@
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
     import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend, DussekBackend, DUSSEK_SOUNDS } from './soundfont-engine/src/index.js'
+    import { SoundFontEngine, MidiScheduler, PhysicalPianoBackend, ModalPianoBackend, DussekBackend, DUSSEK_SOUNDS, SamplerBackend, SAMPLER_SOUNDS } from './soundfont-engine/src/index.js'
     import { addSoundParams } from './pianist/sound-params.js'
     import { midiToSchedule } from './notation3d/midi-score.js'
     import { applyAutoPedal, beatsFromMidi, describeAutoPedal } from './pedal/auto-pedal.js'
@@ -1466,6 +1466,11 @@
     // Save for offline: every list song, the preset thumbnails and the current
     // sound, fetched into the service worker's asset cache (sw.js). Outfits
     // aren't fetched up front: the ones you've shown are already cached as
+      // a sample bank's files: its manifest, each sample, the player (sampler/)
+      const samplerFiles = async v => {
+        const dir = v.slice(8).replace(/\/?$/, '/'), m = await (await fetch(dir + 'manifest.json')).json()
+        return ['sampler/sampler-core.js', 'sampler/bank.js', 'sampler/worklet.js', 'soundfont-engine/src/backends/sampler.js', dir + 'manifest.json', ...new Set(m.layers.flatMap(L => L.samples.map(x => dir + x.file)))]
+      }
     // they load. The storage is asked to persist
     {
       const label = t => { for (const el of document.querySelectorAll('.offlineV')) el.textContent = t }
@@ -1489,7 +1494,7 @@
         const abs = u => new URL(encodeURI(u), location.href).href
         const sound = $('sf').value === 'physical-piano' ? ['physical-piano/model.js', 'physical-piano/worklet.js', 'physical-piano/fir.js', 'physical-piano/hammer-table.js', 'physical-piano/key-level.js', 'physical-piano/body-table.js', 'physical-piano/inharmonicity-table.js']
           : $('sf').value === 'modal-piano' ? ['modal-piano/worklet.js', 'modal-piano/piano-core.js', 'modal-piano/data/steinway-d.json']
-          : $('sf').value.startsWith('dussek:') ? ['dussek/worklet.js', 'dussek/dussek-core.js', 'dussek/dussek.wasm', 'dussek/instruments/index.json', ...['instrument.json', 'data.bin'].map(f => `dussek/instruments/${$('sf').value.slice(7)}/${f}`)] : [$('sf').value]
+          : $('sf').value.startsWith('sampler:') ? await samplerFiles($('sf').value) : $('sf').value.startsWith('dussek:') ? ['dussek/worklet.js', 'dussek/dussek-core.js', 'dussek/dussek.wasm', 'dussek/instruments/index.json', ...['instrument.json', 'data.bin'].map(f => `dussek/instruments/${$('sf').value.slice(7)}/${f}`)] : [$('sf').value]
         const urls = [...SONGS.map(x => x[0]), ...sound,
           ...['character.json', 'character.bin', 'skin.jpg', 'eye.png', 'eyebrow.png', 'eyelashes.png'].map(f => 'pianist/assets/' + f)]
         urls.push(...await bakedFingeringAssets(SONGS.map(x => x[0])))
@@ -1534,6 +1539,8 @@
               if (d > 0 && d < 0.5) avs.end = Math.max(when, this.currentTime) + d
               return start(when, ...rest)
             }
+    // the older upright plays its own sound, the Upright Piano KW's samples (pianist/piano/, sampler/), unless the link names another
+    if (PIANO_TYPE === 'upright') { const o = [...$('sf').options].find(x => x.value === SAMPLER_SOUNDS[0][0]); for (const x of $('sf').options) x.defaultSelected = x === o; $('sf').value = o.value }
             return n
           }
         }
@@ -1545,7 +1552,7 @@
     // physical-piano/ (hammer, strings, soundboard, three pedals, sympathetic
     // resonance), in an AudioWorklet in the hall's own context
     const PHYSICAL = 'physical-piano', MODAL = 'modal-piano'   // (#057: the modal Steinway, modal-piano/, partial sets fitted from a reference engine's NY Steinway D)
-    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (#056, no download)'], [MODAL, 'Modal Steinway (#057, 150 kB)'], ...DUSSEK_SOUNDS]   // (#059: Dussek's engine in WebAssembly, dussek/)
+    const SOUNDFONTS = [['soundfonts/Full Grand Piano.sf2', 'Full Grand Piano'], ['soundfonts/Full Grand Piano.sf3', 'Full Grand Piano (compressed, 3 MB)'], ['soundfonts/Motif_ES6_Concert_Piano.sf2', 'Motif ES6 Concert Piano'], ['soundfonts/FluidR3.sf3', 'FluidR3 GM'], [PHYSICAL, 'Physical model (#056, no download)'], [MODAL, 'Modal Steinway (#057, 150 kB)'], ...SAMPLER_SOUNDS, ...DUSSEK_SOUNDS]   // (#059: Dussek's engine in WebAssembly, dussek/)
     for (const [v, l] of SOUNDFONTS) $('sf').add(new Option(l, v))
     if (LOWQ) { $('sf').options[1].defaultSelected = true; $('sf').value = SOUNDFONTS[1][0] }
     let soundParams = null   // (pianist/sound-params.js, once the settings exist)
@@ -1555,12 +1562,12 @@
       try {
         // the two models (#056, #057) are no soundfonts: each is a worklet in the hall's own
         // context, so it gets the room as OxiSynth does (which opens the context the hall wraps)
-        const model = v === PHYSICAL ? 'PhysicalPianoBackend' : v === MODAL ? 'ModalPianoBackend' : v.startsWith('dussek') ? 'DussekBackend' : null
+        const model = v === PHYSICAL ? 'PhysicalPianoBackend' : v === MODAL ? 'ModalPianoBackend' : v.startsWith('dussek') ? 'DussekBackend' : v.startsWith('sampler:') ? 'SamplerBackend' : null
         if (model !== (engine._backend?.constructor?.name ?? null)) {
           if (model && !hall.ctx) new (window.AudioContext || window.webkitAudioContext)()
           // (phones: no resonance bank, the 88 idle strings that ring under the pedal; ?board=modal: the synthetic soundboard)
           engine.setBackend(v === PHYSICAL ? new PhysicalPianoBackend({ audioContext: hall.ctx, params: { ...(LOWQ ? { resonanceBank: false } : {}), ...(params.get('board') ? { soundboard: params.get('board') } : {}) } })
-            : v === MODAL ? new ModalPianoBackend({ audioContext: hall.ctx }) : model === 'DussekBackend' ? new DussekBackend({ audioContext: hall.ctx, params: { room: 0.5 } }) : 'oxisynth')
+            : v === MODAL ? new ModalPianoBackend({ audioContext: hall.ctx }) : model === 'DussekBackend' ? new DussekBackend({ audioContext: hall.ctx, params: { room: 0.5 } }) : model === 'SamplerBackend' ? new SamplerBackend({ audioContext: hall.ctx }) : 'oxisynth')
           engine.on('error', e => setStatus('Sound failed: ' + (e.error?.message || e), true, 4000))
           soundParams?.resend()   // (the studio's sliders for this model, as they stand)
         }

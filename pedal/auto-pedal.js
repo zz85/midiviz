@@ -50,7 +50,11 @@ const DEFAULTS = {
   chordWindow: 0.035,  // onsets this close are one chord
   upLag: 0.05,         // pedal up this long after the onset that changes it (MAESTRO median 53 ms)
   downGap: 0.12,       // and down again this long after it goes up (MAESTRO median 155 ms, piano-midi.de 111)
-  minGap: 0.04,        // the dampers need this long on the strings to stop them
+  minGap: 0.04,        // the dampers need this long on the strings to stop them at all
+  clear: 0.2,          // and this long to take the old harmony down by about 20 dB (Dussek's grands and
+                       // uprights: 12 dB after 120 ms, 20 after 200, 25 after 250; pedal/README.md)
+  preLift: 0.15,       // the earliest the pedal comes up before a new onset, where the new notes are let
+                       // go too soon to be caught after a full change
   maxEvents: 16,       // the longest pedal segment, in onsets... (16 and 5 s score as 32 and 8 do, 3x faster)
   maxSpan: 5,          // ...and in seconds (a single onset may be longer)
   tail: 1.2,           // the last chord rings this long after its written end under the pedal
@@ -292,7 +296,8 @@ export function autoPedal(notes, options = {}) {
   // 3. timing and depth
   const events = [], segments = []
   let down = false
-  const minHeld = i => { let m = Infinity; for (const n of ev[i].notes) m = Math.min(m, n.duration); return m }
+  // the longest-held note of the onset: the one the change catches (most often the bass)
+  const minHeld = i => { let m = 0; for (const n of ev[i].notes) m = Math.max(m, n.duration); return m }
   for (let i = 0; i < merged.length; i++) {
     const g = merged[i], Ta = T(g.a)
     if (!g.on) {
@@ -307,13 +312,15 @@ export function autoPedal(notes, options = {}) {
     }
     const hold = minHeld(g.a)
     if (down) {
-      // legato change: up after the onset, down while the new notes are still held
-      let up = Ta + o.upLag, dn = up + o.downGap
-      if (Ta + hold < dn + 0.01) {
-        // the new notes are let go too soon to be caught after the change: change on the onset itself
-        up = Math.max(Ta - o.minGap - 0.005, events.length ? events[events.length - 1].time + 0.01 : 0)
-        dn = Math.max(up + o.minGap, Ta + Math.min(0.02, hold * 0.5))
-      }
+      // legato change: up after the onset, down `clear` later while the new notes are still held;
+      // where they are let go sooner, down before they go and up `clear` before that, as early as
+      // `preLift` ahead of the onset (the old harmony then stops a moment early, as a pianist's
+      // quick change does)
+      const last = events.length ? events[events.length - 1].time : -Infinity
+      let dn = Math.min(Ta + o.upLag + o.clear, Ta + Math.max(0.02, hold - 0.02))
+      let up = Math.min(Ta + o.upLag, dn - o.clear)
+      up = Math.max(up, Ta - o.preLift, last + 0.01)
+      dn = Math.max(dn, up + o.minGap)
       events.push({ time: up, value: 0 }, { time: dn, value: val })
     } else {
       // pressed after the onset (catching it) or, for a very short note, with it
