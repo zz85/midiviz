@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>rig trace</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }</script>
+<script src="../../tonejs-midi.js"></script></head><body>
+<script type="module">
+// The pianist's expressive motion, frame by frame, with no rendering: for
+// pianist/test/rigtrace.mjs (record a trace, then diff a change against it).
+// ?song=…&secs=40&fps=30&style=… (a character preset, where the rig takes one)
+import * as THREE from 'three'
+import { midiToSchedule } from '../../notation3d/midi-score.js'
+import { assignHands, DEFAULT_HAND_MODE } from '../../fingering/hands.js'
+import { fingerPiece } from '../../fingering/fingering.js'
+import { beatsFromMidi } from '../../pedal/auto-pedal.js'
+import { loadCharacter } from '../character.js'
+import { createRig } from '../rig.js'
+window.onerror = (m) => { window.__trace = { error: String(m) } }
+const q = new URLSearchParams(location.search), secs = +(q.get('secs') || 40), fps = +(q.get('fps') || 30)
+const ch = await loadCharacter(new URL('../assets/', import.meta.url).href)
+const rig = createRig(ch, { seat: new THREE.Vector3(0, 55.4 + 8.6, 44) })
+const midi = new Midi(await (await fetch('../../' + (q.get('song') || 'Prelude1.mid'))).arrayBuffer())
+const s = midiToSchedule(midi)
+s.notes = s.notes.filter(n => n.channel !== 9 && n.midi >= 21 && n.midi <= 108 && n.time < secs)
+assignHands(s.notes, s.trackNames, DEFAULT_HAND_MODE)
+const rows = fingerPiece(s.notes.map(n => ({ pitch: n.midi, on: n.time, off: n.time + n.duration, velocity: n.velocity, ...(n.hand ? { hand: n.hand } : {}) }))).notes
+if (q.get('style')) (rig.setCharacter ? rig.setCharacter(q.get('style')) : rig.setGestures({ style: q.get('style') }))
+rig.setBeats(beatsFromMidi(midi))
+rig.setNotes(s.notes.map((n, i) => ({ pitch: n.midi, on: n.time, off: n.time + n.duration, release: rows[i].release, hand: rows[i].hand, finger: rows[i].finger, velocity: n.velocity, ...(rows[i].shared ? { shared: rows[i].shared } : {}) })))
+const bone = n => ch.skeleton.bones.find(b => b.name === n)
+const head = bone('head'), wl = bone('wrist.L'), wr = bone('wrist.R'), sp = bone('spine03') || bone('spine02')
+const v = new THREE.Vector3(), qq = new THREE.Quaternion(), r = x => Math.round(x * 1000) / 1000
+const out = []
+for (let i = 0; i <= secs * fps; i++) {
+  const t = i / fps
+  rig.update(t, 1 / fps); ch.group.updateMatrixWorld(true)
+  const f = v.set(0, 0, -1).applyQuaternion(head.getWorldQuaternion(qq))
+  const st = rig.state
+  out.push([r(t), r(Math.asin(f.y)), r(Math.atan2(-f.x, -f.z)), r(st.lean), r(st.side), r(st.turn), r(st.hipRoll), r(st.lidDrop),
+    ...wl.getWorldPosition(v).toArray().map(r), ...wr.getWorldPosition(v).toArray().map(r), r(sp.getWorldQuaternion(qq).x)])
+}
+window.__trace = { cols: ['t', 'headPitch', 'headYaw', 'lean', 'side', 'turn', 'hipRoll', 'lidDrop', 'wlx', 'wly', 'wlz', 'wrx', 'wry', 'wrz', 'spineQx'], rows: out, events: rig.gestures?.events?.length ?? null }
+</script></body></html>

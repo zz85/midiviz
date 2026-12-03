@@ -22,6 +22,7 @@ import * as THREE from 'three'
 import { keyX } from '../fingering/keyboard.js'
 import { createHandsDriver } from './hand-driver.js'
 import { planGestures } from './gestures.js'
+import { analyseMusic, ER_HZ } from './music-features.js'
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const Y = v3(0, 1, 0)
@@ -1324,33 +1325,13 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
   // normalised by the piece's own range) and the accents (onsets clearly
   // louder than their surroundings, and chords). Both are functions of song
   // time, so seeking and the offline export reproduce the same motion.
-  const ER_HZ = 20
-  let energy = new Float32Array(1), accents = [], emph = []
+  let energy = new Float32Array(1), accents = [], emph = [], music = analyseMusic([])
   function analyse(notes) {
-    const end = notes.reduce((m, n) => Math.max(m, n.off ?? n.on), 0) + 2
-    const N = Math.ceil(end * ER_HZ) + 1
-    const raw = new Float32Array(N)
-    for (const n of notes) { const i = Math.round(n.on * ER_HZ); if (i < N) raw[i] += (n.velocity ?? 0.7) }
-    // gaussian window
-    const W = Math.round(0.75 * ER_HZ), ker = []
-    for (let k = -2 * W; k <= 2 * W; k++) ker.push(Math.exp(-0.5 * (k / W) ** 2))
-    const sm = new Float32Array(N)
-    for (let i = 0; i < N; i++) { if (!raw[i]) continue; for (let k = 0; k < ker.length; k++) { const j = i + k - 2 * W; if (j >= 0 && j < N) sm[j] += raw[i] * ker[k] } }
-    const sorted = [...sm].filter(x => x > 0).sort((a, b) => a - b)
-    const lo = sorted[Math.floor(sorted.length * 0.1)] || 0, hi = sorted[Math.floor(sorted.length * 0.95)] || 1
-    energy = sm.map(x => clamp((x - lo) / (hi - lo || 1), 0, 1.2))
-    // accents: group onsets within 40 ms; strong = loud for the context or a full chord
-    const on = [...notes].sort((a, b) => a.on - b.on)
-    accents = []
-    for (let i = 0; i < on.length;) {
-      let j = i, v = 0, c = 0
-      while (j < on.length && on[j].on - on[i].on < 0.04) { v = Math.max(v, on[j].velocity ?? 0.7); c++; j++ }
-      const e = energy[Math.min(N - 1, Math.round(on[i].on * ER_HZ))]
-      const a = clamp((v - 0.55 - 0.25 * e) * 3 + (c >= 3 ? 0.35 : 0) + (c >= 5 ? 0.25 : 0), 0, 1)
-      if (a > 0.15) accents.push([on[i].on, a])
-      i = j
-    }
-    analyseForm(on)
+    // (pianist/music-features.js: one analysis of the piece for the body, the gaze and the behaviours)
+    music = analyseMusic(notes, { beats: beatsIn })
+    energy = music.energy; accents = music.accents
+    const on = music.sorted || []
+    analyseForm()
     planGest()
     // Emphasis: loud chords pull the body toward their register (she leans
     // and turns into them), from a moment before they sound until a little
@@ -1378,56 +1359,11 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
   // so a seek or an export replays the same performance.
   let phrases = [], glances = [], hipMoves = [], free = new Uint8Array(1)
   const hash = (k, s = 0) => { const x = Math.sin(k * 127.1 + s * 311.7 + 0.5) * 43758.5453; return x - Math.floor(x) }
-  function analyseForm(on) {
-    // onset clusters (chords) with their range, per hand
-    const cl = []
-    for (let i = 0; i < on.length;) {
-      let j = i, end = 0
-      const h = { L: [], R: [] }
-      while (j < on.length && on[j].on - on[i].on < 0.04) { h[on[j].hand === 'L' ? 'L' : 'R'].push(on[j].pitch); end = Math.max(end, on[j].off ?? on[j].on + 0.3); j++ }
-      cl.push({ t: on[i].on, end, h, mean: on.slice(i, j).reduce((s, n) => s + n.pitch, 0) / (j - i) })
-      i = j
-    }
-    phrases = []; glances = []; hipMoves = []
+  function analyseForm() {
+    const cl = music.clusters
+    phrases = music.phrases; free = music.free; glances = []; hipMoves = []
     if (!cl.length) return
-    // phrase boundaries: a gap that is long for the local pulse, or a long
-    // note followed by a breath; phrases shorter than 1.5 s are merged
-    const ioi = cl.slice(1).map((c, k) => c.t - cl[k].t).sort((a, b) => a - b)
-    const med = ioi[Math.floor(ioi.length / 2)] || 0.25
-    let start = cl[0].t, lastSplit = cl[0].t
-    for (let k = 1; k < cl.length; k++) {
-      const gap = cl[k].t - cl[k - 1].t, held = cl[k - 1].end - cl[k - 1].t
-      const brk = gap > Math.max(0.32, 2.6 * med) || (held > Math.max(0.6, 3 * med) && gap > 1.6 * med)
-      // never longer than ~9 s without a breath: split at the biggest gap
-      if ((brk && cl[k].t - start > 1.5) || cl[k].t - lastSplit > 9) {
-        phrases.push([start, cl[k - 1].end, k]); start = lastSplit = cl[k].t
-      }
-    }
-    phrases.push([start, cl[cl.length - 1].end, cl.length])
-    // free time: no leap coming, not too busy, so the eyes can leave the keys
-    const N = energy.length
-    free = new Uint8Array(N)
-    const busy = new Float32Array(N), need = new Uint8Array(N)
-    const prev = { L: null, R: null }
-    for (const c of cl) {
-      const i = Math.round(c.t * ER_HZ); if (i >= N) break
-      busy[i] += 1
-      for (const s of ['L', 'R']) {
-        const ps = c.h[s]; if (!ps.length) continue
-        const m = ps.reduce((a, b) => a + b, 0) / ps.length
-        // a jump of more than ~a sixth, or a hand coming in after a rest: look
-        if (prev[s] === null || Math.abs(m - prev[s][0]) > 9 || c.t - prev[s][1] > 2.5) {
-          for (let k = Math.max(0, i - Math.round(0.8 * ER_HZ)); k <= Math.min(N - 1, i + Math.round(0.25 * ER_HZ)); k++) need[k] = 1
-        }
-        prev[s] = [m, c.t]
-      }
-    }
-    // onsets per second, over a second
-    let acc = 0; const W = ER_HZ
-    for (let i = 0; i < N; i++) {
-      acc += busy[i] - (i >= W ? busy[i - W] : 0)
-      free[i] = !need[i] && acc < 7 ? 1 : 0
-    }
+    const N = free.length
     // glances: candidate windows inside free runs of at least a second
     for (let i = 0, run = 0; i <= N; i++) {
       if (i < N && free[i]) { run++; continue }
@@ -1455,11 +1391,11 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
   }
   // the expressive gestures (gestures.js), from the notes as the hands play
   // them (their releases), the phrases, the energy and the MIDI's beats
-  let gest = null, beatsIn = null
+  let gest = null, beatsIn = null, lastNotes = []
   function planGest() {
     const notes = hands.notes
     gest = notes.length && state.gestureStyle !== 'still' && state.gestureAmount > 0
-      ? planGestures(notes, { style: state.gestureStyle, amount: state.gestureAmount, beats: beatsIn, phrases, energyAt, shape: state.gestureShape, always: state.gestureAlways })
+      ? planGestures(music, { style: state.gestureStyle, amount: state.gestureAmount, beats: beatsIn, phrases, energyAt, shape: state.gestureShape, always: state.gestureAlways })
       : null
     hands.setGestures(gest)
   }
@@ -1503,7 +1439,7 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     }
     return null
   }
-  const energyAt = t => { const x = t * ER_HZ, i = Math.floor(x); if (i < 0 || i >= energy.length - 1) return 0; return energy[i] + (energy[i + 1] - energy[i]) * (x - i) }
+  const energyAt = t => music.energyAt(t)
   // the emphasis pull at t: { x, w } (register and weight 0..1.6)
   const _em = { x: 0, w: 0 }
   function emphAt(t) {
@@ -1517,17 +1453,8 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     }
     _em.x = x; _em.w = w; return _em
   }
-  function accentAt(t) {
-    // impulse response of a quick dip: rises in ~60 ms, decays over ~0.35 s
-    let lo = 0, hi = accents.length
-    while (lo < hi) { const m = (lo + hi) >> 1; if (accents[m][0] <= t) lo = m + 1; else hi = m }
-    let s = 0
-    for (let k = lo - 1; k >= 0; k--) {
-      const d = t - accents[k][0]; if (d > 1.5) break
-      s += accents[k][1] * (1 - Math.exp(-d / 0.06)) * Math.exp(-d / 0.35)
-    }
-    return Math.min(1.2, s)
-  }
+  const accentAt = t => music.accentAt(t)
+
   // smooth noise from incommensurate sines (deterministic in song time)
   const wander = (t, s) => (Math.sin(t * 0.61 + s) + 0.6 * Math.sin(t * 1.37 + 2.1 * s) + 0.35 * Math.sin(t * 2.71 + 3.3 * s)) / 1.95
   // an underdamped spring per channel gives the torso some weight
@@ -1730,9 +1657,11 @@ export function createRig(ch, { seat: seat0 = v3(0, 64, 42) } = {}) {
     setOverrides(ov) { overrides = ov; hands.setOverrides(ov) }, get overrides() { return overrides },
     /** the music as read from the notes (for the camera director) */
     music: { energyAt: t => energyAt(t), accentAt: t => accentAt(t), glanceAt: t => glanceAt(t) },
-    setNotes: notes => { hands.setNotes(notes); analyse(notes) },
+    setNotes: notes => { hands.setNotes(notes); lastNotes = notes; analyse(notes) },
+    /** The piece as the expressive motion reads it (pianist/music-features.js). */
+    get musicFeatures() { return music },
     /** The piece's beat grid ([{ time, strength }], pedal/auto-pedal.js beatsFromMidi, or null to find it from the notes); before setNotes, or it plans the gestures again. */
-    setBeats(b) { beatsIn = b || null; if (hands.notes.length) planGest() },
+    setBeats(b) { beatsIn = b || null; if (hands.notes.length) analyse(lastNotes) },
     /** Gesture style (gestures.js GESTURE_STYLES) and size: plans them again (a few ms). */
     // (style: a name or { float: 0..2, ... }; shape: gestures.js GESTURE_SHAPE's fields to change; always: take every gesture the music allows, #058's drills)
     setGestures({ style = state.gestureStyle, amount = state.gestureAmount, shape = state.gestureShape, always = state.gestureAlways } = {}) { Object.assign(state, { gestureStyle: style, gestureAmount: amount, gestureShape: shape, gestureAlways: always }); if (hands.notes.length) planGest() },

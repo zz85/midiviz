@@ -30,7 +30,7 @@
 // little-finger side down, the palm turning up), open (0..1 the free fingers
 // uncurl)]. Head: pitch (> 0 up), yaw (> 0 to her left), roll, lid (0..1
 // closed), back (0..1, the torso leaning back with the head).
-import { velocityRange } from './stroke.js'
+import { analyseMusic, chordsOf } from './music-features.js'
 
 // how much of each gesture a style has: 0 = never, 1 = the full rate and size
 // (sizes go with the square root, rates with the value itself)
@@ -68,23 +68,6 @@ const bump = u => (u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u) ** 2)
 const hash = (k, s = 0) => { const x = Math.sin(k * 127.1 + s * 311.7 + 0.5) * 43758.5453; return x - Math.floor(x) }
 const key = t => Math.round(t * 100)
 
-// onsets within 40 ms are one chord: time, loudest velocity, count, the
-// earliest release (up), the latest written end (off), the top pitch
-function groupsOf(notes) {
-  const on = notes.filter(n => (n.release ?? n.off) > n.on).sort((a, b) => a.on - b.on), out = []
-  for (let i = 0; i < on.length;) {
-    let j = i, v = 0, up = 0, off = 0, top = -1, topOff = 0
-    while (j < on.length && on[j].on - on[i].on < 0.04) {
-      const n = on[j]; v = Math.max(v, n.velocity ?? 0.7); up = Math.max(up, n.release ?? n.off); off = Math.max(off, n.off ?? up)
-      if ((n.pitch ?? 0) > top) { top = n.pitch ?? 0; topOff = n.off ?? up }
-      j++
-    }
-    out.push({ t: on[i].on, v, n: j - i, up, off, top, topDur: topOff - on[i].on })
-    i = j
-  }
-  return out
-}
-
 /**
  * notes: [{ on, off, release?, velocity? (0..1), pitch?, hand ('L' | 'R') }]
  * opts: { style (a GESTURE_STYLES name or an object of amounts), amount (× every
@@ -95,7 +78,10 @@ function groupsOf(notes) {
  * wherever its music allows, with no draw: #058's drills) }
  * Returns { events, hand(side, t) → [lift, tilt, roll, open], head(t) → { pitch, yaw, roll, lid, back } }.
  */
-export function planGestures(notes, { style = 'natural', amount = 1, beats = null, phrases = [], energyAt = () => 0.5, shape = null, always = false } = {}) {
+export function planGestures(notesOrFeatures, { style = 'natural', amount = 1, beats = null, phrases: phrasesIn = null, energyAt: energyIn = null, shape = null, always = false } = {}) {
+  // (the piece's analysis, pianist/music-features.js, or notes to make one from)
+  const F = Array.isArray(notesOrFeatures) ? analyseMusic(notesOrFeatures, { beats }) : notesOrFeatures
+  const phrases = phrasesIn || F.phrases, energyAt = energyIn || (Array.isArray(notesOrFeatures) ? () => 0.5 : F.energyAt)
   const SH = {}
   for (const k of GESTURE_KINDS) SH[k] = { ...GESTURE_SHAPE[k], ...(shape?.[k] || {}) }
   // (a draw: under p it happens; always: whenever p > 0)
@@ -105,20 +91,16 @@ export function planGestures(notes, { style = 'natural', amount = 1, beats = nul
   for (const k of Object.keys(GESTURE_STYLES.natural)) A[k] = Math.max(0, (S[k] ?? 0) * amount)
   const rate = k => Math.min(1, A[k]), size = k => Math.sqrt(A[k])
   const events = []
-  const own = notes.filter(n => n.on != null)
+  const own = F.played
   if (!own.length) return emptyPlan()
-  const [vq, vl] = velocityRange(own)
-  // (half against the piece's own range, half absolutely, as stroke.js: a piece played all at one level still has loud and soft)
-  // (a file whose velocities are all alike, as many are, says nothing of loud and soft: medium)
-  const relOf = v => vl - vq < 0.05 ? 0.5 : v >= vl ? 1 : clamp((v - vq) / (vl - vq), 0, 1)
-  const loudness = v => 0.5 * relOf(v) + 0.5 * clamp((v - 0.3) / 0.7, 0, 1)
-  const all = groupsOf(own)
-  const endT = all.reduce((m, g) => Math.max(m, g.up), 0)
+  const loudness = F.loudness, relOf = F.relOf
+  const all = F.chords
+  const endT = F.endT
   const nearPhraseEnd = t => phrases.some(([, b]) => Math.abs(b - t) < 0.5)
 
   // ── Hands ──
   for (const side of ['L', 'R']) {
-    const gs = groupsOf(own.filter(n => n.hand === side))
+    const gs = F.hands[side]
     let lastAt = -Infinity
     for (let k = 0; k < gs.length; k++) {
       const g = gs[k]
@@ -155,19 +137,7 @@ export function planGestures(notes, { style = 'natural', amount = 1, beats = nul
     }
   }
 
-  // ── Beats: the MIDI file's grid, or found from the onsets ──
-  let grid = []
-  if (beats && beats.length) grid = beats.filter(b => b.strength >= 0.5).map(b => ({ t: b.time, s: b.strength }))
-  else {
-    const ioi = all.slice(1).map((g, k) => g.t - all[k].t).filter(x => x > 0.06).sort((a, b) => a - b)
-    let P = ioi[Math.floor(ioi.length / 2)] || 0.5
-    while (P < 0.35) P *= 2
-    while (P > 1) P /= 2
-    let last = -Infinity, n = 0
-    for (const g of all) if (g.t - last >= 0.8 * P) { grid.push({ t: g.t, s: n++ % 4 === 0 ? 1 : 0.5 }); last = g.t }
-  }
-  const onsetNear = t => { let lo = 0, hi = all.length; while (lo < hi) { const m = (lo + hi) >> 1; if (all[m].t < t - 0.06) lo = m + 1; else hi = m } return lo < all.length && all[lo].t <= t + 0.06 }
-  const beatGap = i => grid[i + 1] ? grid[i + 1].t - grid[i].t : grid[i] && grid[i - 1] ? grid[i].t - grid[i - 1].t : 0.5
+  const grid = F.beats, onsetNear = F.onsetNear, beatGap = F.beatGap
 
   // ── Head ──
   // intake before a phrase or a loud entry after a breath
@@ -232,7 +202,7 @@ export function planGestures(notes, { style = 'natural', amount = 1, beats = nul
     }
   }
   // a tremble under a long, not loud melody note
-  if (A.tremble > 0) for (const g of groupsOf(own.filter(n => n.hand === 'R'))) {
+  if (A.tremble > 0) for (const g of F.hands.R) {
     const L = g.topDur, ld = loudness(g.v)
     if (L < 1.2 || ld > 0.8 || ld < 0.15) continue
     if (!draw(hash(key(g.t), 20), rate('tremble') * 0.45)) continue
