@@ -2,6 +2,14 @@
 
 What each experiment does and how, newest first. The short list is in the [README](README.md).
 
+## 3 Dec 2026
+
+[#058 Gestures](058_gestures.html), [#060](060_parody.html) and [#032](032_pianist.html): one architecture for her expression ([notes](pianist/research/02_gestures.md#the-architecture-music-behaviours-channels-characters))
+- pianist/music-features.js: one analysis of the piece (energy, accents, phrases, free time, chords and their loudness, each hand's, beats) for the rig, the behaviours and the pages
+- pianist/behaviours.js: every expressive motion as one behaviour, event or continuous: the gestures, and the glances, phrase blinks and weight moves that were the rig's own, a jolt, a held pose, writhe, nodding off, beat swing, sniff and looking into the camera. They mix into one set of body channels, smooth through the springs or direct, the eyelids, jaw and camera look; a change of character fades over 0.4 s
+- pianist/characters.js: every slider of her expression in one schema of traits, and the characters as named sets of them: the concert styles and the twelve parodies. #058 draws a slider for each trait (Copy character gives the ones changed); #032's Gestures menu is a Character menu, with the parodies, setting its Body and Head sliders (Rocking and Sway go to 5); #060 plays the parodies as characters (pianist/parodies.js is gone). The rig poses her jaw and looks into the page's camera itself
+- Natural moves as before: within 0.003 rad of head and torso and 0.4 cm at the wrists (pianist/test/rigtrace.mjs, frame by frame on three pieces); Yes and No as measured, 27 and 26 degrees. The timeline shows every event behaviour, the glances she takes as the gaze stands, and stops bars at its labels
+
 ## 2 Dec 2026
 
 [#060 Types of Pianists](060_parody.html): the pianist parodies herself ([notes](pianist/research/02_gestures.md#060-types-of-pianists))

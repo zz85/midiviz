@@ -1,6 +1,6 @@
 # Expressive gestures: what the prototype guesses, and what to measure
 
-`pianist/gestures.js` plans single, timed gestures from the score; `rig.js` adds
+`pianist/behaviours.js` plans single, timed gestures from the score (see *The architecture* at the end); `rig.js` adds
 the head's to the neck and head bones (through springs, so they have weight),
 and `hand-driver.js` adds the hands' to each wrist stroke (`withGestures`).
 Performance → Gestures picks a style (`?gest=still|natural|lyrical|romantic|rhythmic|ott`)
@@ -76,3 +76,49 @@ bone, about its -x axis), and she looks into the camera for Jazzifying and
 The stare.
 
 ![the types](img/060-types.png)
+
+## The architecture: music, behaviours, channels, characters
+
+Every expressive motion she makes goes through four parts:
+
+1. **Music features** (`pianist/music-features.js`): one analysis of the piece:
+   the energy curve, accents, phrases, the free time for the eyes, the chords
+   with their loudness (against the piece and absolutely), each hand's chords,
+   and the beat grid (the MIDI file's, or found from the onsets). The rig,
+   every behaviour and the pages read this one analysis.
+2. **Behaviours** (`pianist/behaviours.js`, `BEHAVIOURS`): one entry per
+   motion, an *event* planned from the features (float, flick, intake, throw
+   back, beat nod, head shake, tremble, sink, jolt, glance, phrase blink,
+   weight move) or *continuous* (rocking, sway, accent nod, breath and
+   shoulders, a held pose, writhe, nodding off, beat swing, sniff, looking at
+   the camera). Each says what triggers it, which traits set its rate and
+   shape, and which channels it moves.
+3. **Channels and the mixer** (`createMixer`): the behaviours add into one set
+   of channels. *Smooth* ones go through springs for weight (torso lean, side,
+   turn, the accent nod, roll, shoulders; the head's gesture pitch, turn and
+   tilt and the torso's lean back with it); *direct* ones are added after the
+   springs, for what is quick or locked to the beat (a jolt, a steady nod or
+   shake, a held pose); the eyelids and jaw take the largest; how far she looks
+   into the camera. The hands' events go onto each wrist stroke. A head shake
+   keeps the eyes on the keys; a hand carried over the other keeps its
+   crossing lift with no gesture on top. A change of character fades from one
+   plan's channels into the next's (`blend`).
+4. **Characters** (`pianist/characters.js`): `TRAITS` is one schema of every
+   slider (each behaviour's rate and shape, the body's settings the rig keeps
+   in its state, a held pose); `CHARACTERS` are named sets of them: Still,
+   Natural, Lyrical, Romantic, Rhythmic, Head shakes (Ott), and the twelve
+   parodies of #060. `rig.setCharacter(name or traits, { keepBody, blend })`,
+   `rig.setTrait(key, value)`, `rig.character`.
+
+The mechanics of playing stay apart from this: the wrist strokes, reaching,
+crossing the hands, the hands to her lap (`stroke.js`, `hand-driver.js`,
+`rig.js`). #058 draws a slider for every trait and picks any character;
+#032's Character menu (`?gest=`) picks one and sets its Body and Head
+sliders; #060 plays the parodies one after another. The timeline shows every
+event behaviour, the glances she takes as the gaze stands.
+
+`node pianist/test/rigtrace.mjs record|diff` records her motion frame by frame
+on three pieces (no rendering, a few seconds) to check a change against.
+Moving the motion onto this architecture left Natural within 0.003 rad of
+head and torso angle and 0.4 cm at the wrists (a frame's lag in two feedback
+terms). `bun test pianist/test/behaviours.test.js`.

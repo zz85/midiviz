@@ -6,10 +6,11 @@
   <title>Experiment #058 - Gestures</title>
   <!--
     Experiment #058 - Gestures. #032's pianist alone with her expressive
-    gestures (pianist/gestures.js): the hand floating up after a soft chord, the
+    behaviours (pianist/behaviours.js): the hand floating up after a soft chord, the
     flick after a loud one, the intake before a phrase, the head thrown back,
     nods on the beat, head shakes, the tremble and the sink. A short drill for
-    each, looped, or any MIDI file; each gesture's rate and shape on sliders,
+    each, looped, or any MIDI file; every trait of her character on sliders
+    (pianist/characters.js), the concert styles and the parodies among the presets,
     the planned gestures on a timeline, a reference video beside her in sync.
     See pianist/research/02_gestures.md.
   -->
@@ -42,6 +43,8 @@
     .g summary b { min-width: 74px }
     .g summary input { max-width: 110px }
     .g .shape .row label { min-width: 90px; padding-left: 14px; color: #a99d8a }
+    .grp { margin: 10px 0 3px; color: #a99478; font-size: 11px; font-weight: 600 }
+    .trow { display: flex; gap: 6px; align-items: center; margin: 3px 0 } .trow label { min-width: 112px; color: #bfb4a2 }
     #status { position: fixed; left: 12px; top: 10px; color: #d9c9a8; background: rgba(0,0,0,.5); padding: 4px 8px; border-radius: 4px }
     #status:empty { display: none }
     #ref { position: fixed; left: 8px; top: 8px; width: 360px; display: none; background: #000; border: 1px solid #3c352b; border-radius: 6px; overflow: hidden }
@@ -71,12 +74,11 @@
     </div>
     <div class="row"><label><input type="checkbox" id="loop" checked> Loop</label><button id="loopG" title="Loop the gesture at the playhead (or the next one), a second either side">Loop this gesture</button><label><input type="checkbox" id="sound" checked> Sound</label></div>
 
-    <div class="sect">Style</div>
-    <div class="row"><label>Preset</label><select id="style" style="flex:1"></select></div>
-    <div class="row"><label>Gesture size</label><input type="range" id="amount" min="0" max="2" step="0.05" value="1"><span class="val" id="amountV"></span></div>
-    <div class="note">Each gesture: how often in a piece (0 never, 1 the style's full rate, 2 more and larger), ▶ its drill (always at the full rate), and its shape when you open it.</div>
+    <div class="sect">Character</div>
+    <div class="row"><select id="style" style="flex:1"></select></div>
+    <div class="note">Every slider of her expression: the body, the head, the eyes, the hands, a held pose. A gesture's row is how often in a piece (0 never, 1 the full rate, 2 more and larger), ▶ its drill (every chance taken), and its shape when you open it. The concert styles and #060's parodies are presets of the same sliders.</div>
     <div id="gestures"></div>
-    <div class="row"><button id="resetShape">Reset shapes</button><button id="copyShape" title="Copy the shapes as JSON (for gestures.js GESTURE_SHAPE)">Copy shapes</button></div>
+    <div class="row"><button id="resetShape">Reset to the preset</button><button id="copyShape" title="Copy the character as JSON: the traits that differ from Natural (for pianist/characters.js)">Copy character</button></div>
 
     <div class="sect">Camera</div>
     <div class="row" id="cams"></div>
@@ -106,7 +108,8 @@
     import { createShoes } from './pianist/shoes.js'
     import { createLook } from './pianist/look.js'
     import { fingeringHandSize } from './pianist/hand-size.js'
-    import { GESTURE_STYLES, GESTURE_STYLE_NAMES, GESTURE_SHAPE, GESTURE_KINDS, GESTURE_LABELS } from './pianist/gestures.js'
+    import { BEHAVIOURS } from './pianist/behaviours.js'
+    import { TRAITS, CHARACTERS, makeCharacter, characterDiff } from './pianist/characters.js'
     import { createGestureTimeline, GESTURE_COLORS } from './pianist/gesture-timeline.js'
     import { DRILLS, drillSong } from './pianist/gesture-drills.js'
 
@@ -148,7 +151,7 @@
     const ch = await loadCharacter(new URL('./pianist/assets/', import.meta.url).href)
     scene.add(ch.group)
     const rig = createRig(ch, { seat: new THREE.Vector3(0, SEAT_Y + 8.6, 44) })
-    rig.state.gazeMode = 'music'; rig.state.glances = 0.6
+    rig.state.gazeMode = 'music'; rig.state.camera = camera
     rig.update(0, 1 / 60); ch.group.updateMatrixWorld(true)
     const look = createLook(ch)
     const dress = createDress(ch, rig, { seatY: SEAT_Y, bench: piano.bench, length: 'midi', skirt: 'fitted', color: '#1f2a44' })
@@ -177,7 +180,7 @@
     // ── The piece: a drill or a MIDI file, fingered, then played by the rig ─
     for (const [k, l] of [['', 'Drills (one gesture, looped)']]) $('src').append(Object.assign(document.createElement('optgroup'), { label: l }))
     const drillsGroup = $('src').lastChild
-    for (const k of GESTURE_KINDS) drillsGroup.append(new Option(DRILLS[k].label, 'drill:' + k))
+    for (const k of Object.keys(DRILLS)) drillsGroup.append(new Option(DRILLS[k].label, 'drill:' + k))
     const pieces = Object.assign(document.createElement('optgroup'), { label: 'Pieces' })
     for (const [f, l] of [['Prelude1.mid', 'Bach: Prelude in C (WTC I)'], ['midis/liz_rhap02.mid', 'Liszt: Hungarian Rhapsody No. 2'], ['midis/deb_arabesque_1.mid', 'Debussy: Arabesque No. 1'], ['midis/chpn_op27_2.mid', 'Chopin: Nocturne Op. 27 No. 2'], ['midis/appass_3.mid', 'Beethoven: Appassionata, III'], ['midis/liszt_s172_1_consolation.mid', 'Liszt: Consolation No. 1']]) pieces.append(new Option(l, f))
     $('src').append(pieces)
@@ -234,62 +237,56 @@
     $('openBtn').onclick = () => $('openFile').click()
     $('openFile').onchange = async () => { const f = $('openFile').files[0]; if (f) loadSource(await f.arrayBuffer()) }
 
-    // ── Gestures: style, rates, shapes ──────────────────────────────────
-    for (const [k, l] of Object.entries(GESTURE_STYLE_NAMES)) $('style').append(new Option(l, k))
+    // ── The character: every trait on a slider, presets from pianist/characters.js ──
+    const og = {}
+    for (const [k, c] of Object.entries(CHARACTERS)) { const g = og[c.group] ||= Object.assign(document.createElement('optgroup'), { label: c.group === 'Parody' ? 'Parodies (#060)' : 'Concert' }); g.append(new Option(c.label, k)) }
+    for (const g of Object.values(og)) $('style').append(g)
     $('style').append(new Option('Custom (the sliders below)', 'custom'))
-    const rates = { ...GESTURE_STYLES.romantic }, shape = JSON.parse(JSON.stringify(GESTURE_SHAPE))
-    const SHAPE_UI = {
-      float: { height: [0, 30, 0.5, 'cm'], palm: [0, 90, 1, '°'], wrist: [0, 45, 1, '°'], open: [0, 1, 0.05, ''], hold: [0.4, 2, 0.05, '×'] },
-      flick: { height: [0, 20, 0.5, 'cm'], palm: [0, 40, 1, '°'], rise: [0.05, 0.4, 0.01, 's'] },
-      intake: { angle: [0, 20, 0.5, '°'], lead: [0.15, 0.9, 0.01, 's'] },
-      throw: { angle: [0, 35, 0.5, '°'], hold: [0.4, 2, 0.05, '×'] },
-      beatNod: { angle: [0, 15, 0.1, '°'], down: [0.2, 0.8, 0.01, '×'], early: [0, 0.15, 0.005, 's'] },
-      shake: { angle: [0, 35, 0.5, '°'], swings: [2, 8, 1, ''], decay: [0.6, 1, 0.01, '×'] },
-      tremble: { angle: [0, 5, 0.1, '°'], hz: [1, 5, 0.1, 'Hz'] },
-      sink: { angle: [0, 15, 0.5, '°'] },
-    }
-    const SHAPE_NAMES = { down: 'Down share', early: 'Lowest before', height: 'Height', palm: 'Palm turn', wrist: 'Wrist lead', open: 'Fingers open', hold: 'Length', rise: 'Rise time', angle: 'Angle', lead: 'Lead', swings: 'Swings', decay: 'Each smaller', hz: 'Rate' }
+    const GROUPS = { All: 'Her whole character', Body: 'The body', Head: 'The head', Eyes: 'The eyes', Hands: 'The hands', Pose: 'A held pose, and the parodies\' own movements' }
+    let char = makeCharacter(GESTURE_PRESET())
+    function GESTURE_PRESET() { const k = params.get('char') || params.get('gest'); return CHARACTERS[k] ? k : 'romantic' }
     const fmtV = (v, u) => (Math.abs(v) < 10 && u !== '' ? (+v).toFixed(u === 's' ? 2 : 1) : (+v).toFixed(u === '' || u === '×' ? 2 : 0)).replace(/\.0+$/, '') + (u && u !== '×' ? ' ' + u : u)
-    const rateEls = {}, shapeEls = {}
-    for (const k of GESTURE_KINDS) {
-      const d = document.createElement('details'); d.className = 'g'
-      d.innerHTML = `<summary><i style="background:${GESTURE_COLORS[k]}"></i><b>${GESTURE_LABELS[k]}</b><input type="range" min="0" max="2" step="0.05"><span class="val"></span><button title="Play its drill">▶</button></summary><div class="shape"></div>`
-      const [r] = d.querySelectorAll('summary input'), rv = d.querySelector('summary .val')
-      rateEls[k] = { r, rv }
-      r.oninput = () => { rates[k] = +r.value; rv.textContent = (+r.value).toFixed(2); $('style').value = 'custom'; applyGestures() }
-      d.querySelector('summary button').onclick = e => { e.preventDefault(); $('src').value = 'drill:' + k; loadSource('drill:' + k).then(() => play(true)) }
-      for (const [f, [a, b, st, u]] of Object.entries(SHAPE_UI[k])) {
-        const row = document.createElement('div'); row.className = 'row'
-        row.innerHTML = `<label>${SHAPE_NAMES[f]}</label><input type="range" min="${a}" max="${b}" step="${st}"><span class="val"></span>`
-        const inp = row.querySelector('input'), val = row.querySelector('.val')
-        shapeEls[k + '.' + f] = { inp, val, u }
-        inp.oninput = () => { shape[k][f] = +inp.value; val.textContent = fmtV(inp.value, u); applyGestures() }
-        d.querySelector('.shape').append(row)
+    const els = {}
+    const slider = (t, into, label = t.label) => {
+      const row = document.createElement('div'); row.className = 'trow'; row.title = t.tip || ''
+      row.innerHTML = `<label>${label}</label><input type="range" min="${t.min}" max="${t.max}" step="${t.step}"><span class="val"></span>`
+      const inp = row.querySelector('input'), val = row.querySelector('.val')
+      els[t.key] = { inp, val, u: t.unit }
+      inp.oninput = () => { char[t.key] = +inp.value; val.textContent = fmtV(inp.value, t.unit); $('style').value = 'custom'; applyGestures(t.plan) }
+      into.append(row)
+    }
+    for (const [grp, title] of Object.entries(GROUPS)) {
+      const h = document.createElement('div'); h.className = 'grp'; h.textContent = title; $('gestures').append(h)
+      for (const t of TRAITS.filter(t => t.group === grp)) {
+        const shapes = TRAITS.filter(s => s.shape && s.behaviour === t.key)
+        if (!shapes.length) { slider(t, $('gestures')); continue }
+        // a gesture: its rate in the summary, its shape inside, its drill
+        const d = document.createElement('details'); d.className = 'g'; d.title = BEHAVIOURS[t.key]?.tip || t.tip || ''
+        d.innerHTML = `<summary><i style="background:${GESTURE_COLORS[t.key] || '#888'}"></i><b>${t.label}</b><input type="range" min="${t.min}" max="${t.max}" step="${t.step}"><span class="val"></span>${DRILLS[t.key] ? '<button title="Play its drill">▶</button>' : ''}</summary><div class="shape"></div>`
+        const inp = d.querySelector('summary input'), val = d.querySelector('summary .val')
+        els[t.key] = { inp, val, u: '' }
+        inp.oninput = () => { char[t.key] = +inp.value; val.textContent = (+inp.value).toFixed(2); $('style').value = 'custom'; applyGestures(true) }
+        d.querySelector('summary button')?.addEventListener('click', e => { e.preventDefault(); $('src').value = 'drill:' + t.key; loadSource('drill:' + t.key).then(() => play(true)) })
+        for (const sh of shapes) slider(sh, d.querySelector('.shape'))
+        $('gestures').append(d)
       }
-      $('gestures').append(d)
     }
-    function showSliders() {
-      for (const k of GESTURE_KINDS) { rateEls[k].r.value = rates[k]; rateEls[k].rv.textContent = (+rates[k]).toFixed(2) }
-      for (const [key, { inp, val, u }] of Object.entries(shapeEls)) { const [k, f] = key.split('.'); inp.value = shape[k][f]; val.textContent = fmtV(shape[k][f], u) }
-      $('amountV').textContent = (+$('amount').value).toFixed(2) + '×'
-    }
-    $('style').onchange = () => { if ($('style').value !== 'custom') Object.assign(rates, GESTURE_STYLES[$('style').value]); showSliders(); applyGestures() }
-    $('amount').oninput = () => { showSliders(); applyGestures() }
-    $('resetShape').onclick = () => { Object.assign(shape, JSON.parse(JSON.stringify(GESTURE_SHAPE))); showSliders(); applyGestures() }
-    $('copyShape').onclick = () => navigator.clipboard?.writeText(JSON.stringify(shape, null, 2)).then(() => setStatus('Shapes copied'), () => {}).finally(() => setTimeout(() => setStatus(''), 1500))
-    // a drill plans its gesture alone, wherever its music allows it (always); a piece, the style
+    function showSliders() { for (const [k, { inp, val, u }] of Object.entries(els)) { inp.value = char[k]; val.textContent = u === '' && !TRAITS.find(t => t.key === k)?.shape ? (+char[k]).toFixed(2) : fmtV(char[k], u) } }
+    $('style').onchange = () => { if ($('style').value !== 'custom') char = makeCharacter($('style').value); showSliders(); applyGestures(true, 0.4) }
+    $('resetShape').onclick = () => { char = makeCharacter($('style').value === 'custom' ? 'natural' : $('style').value); showSliders(); applyGestures(true) }
+    $('copyShape').onclick = () => navigator.clipboard?.writeText(JSON.stringify({ base: 'natural', ...characterDiff(char) }, null, 2)).then(() => setStatus('Character copied'), () => {}).finally(() => setTimeout(() => setStatus(''), 1500))
+    // a drill plans its gesture alone, every chance taken; a piece, the character as it is
     let replanTimer = 0
-    function applyGestures(later = true) {
+    function applyGestures(later = true, blend = 0) {
       const go = () => {
-        const style = drill ? { [drill]: 1 } : { ...rates }
-        rig.setGestures({ style, amount: +$('amount').value, shape, always: !!drill })
+        const eff = drill ? { ...char, certain: 1, ...Object.fromEntries(Object.keys(DRILLS).map(k => [k, 0])), [drill]: Math.max(1, char[drill]) } : { ...char }
+        rig.setCharacter(eff, { blend })
       }
       clearTimeout(replanTimer)
       if (later) replanTimer = setTimeout(go, 60); else go()
     }
-    $('style').value = GESTURE_STYLES[params.get('gest')] ? params.get('gest') : 'romantic'
-    Object.assign(rates, GESTURE_STYLES[$('style').value])
-    if (params.has('gestamt')) $('amount').value = params.get('gestamt')
+    $('style').value = GESTURE_PRESET()
+    if (params.has('gestamt')) char.size = +params.get('gestamt')
     showSliders()
 
     // ── Camera: views for each kind of gesture ───────────────────────────
@@ -301,7 +298,7 @@
       wide: { label: 'Wide', pos: [-260, 190, -210], target: [0, 92, 20], fov: 34 },
       back: { label: 'Behind', pos: [40, 170, 250], target: [0, 110, 20], fov: 32 },
     }
-    const DRILL_CAM = { float: 'hands', flick: 'hands', intake: 'head', throw: 'side', beatNod: 'head', shake: 'face', tremble: 'face', sink: 'side' }
+    const DRILL_CAM = { jolt: 'face', float: 'hands', flick: 'hands', intake: 'head', throw: 'side', beatNod: 'head', shake: 'face', tremble: 'face', sink: 'side' }
     let camAnim = null
     function setCam(k, now = false) {
       const c = CAMS[k]; if (!c) return
@@ -375,7 +372,7 @@
     $('refClose').onclick = () => { ref.video.pause(); ref.ready = false; $('ref').style.display = 'none' }
 
     // ── The timeline ─────────────────────────────────────────────────────
-    const tl = createGestureTimeline({ parent: $('tl'), plan: () => rig.gestures, time: () => clock.t, duration: () => song?.duration ?? 1, seek: t => { seek(t) } })
+    const tl = createGestureTimeline({ parent: $('tl'), plan: () => rig.gestures, time: () => clock.t, duration: () => song?.duration ?? 1, seek: t => { seek(t) }, gaze: () => [rig.state.gazeMode, rig.state.glances] })
 
     // ── Frame loop ───────────────────────────────────────────────────────
     let lastNow = performance.now()
@@ -404,7 +401,7 @@
       controls.update()
       renderer.render(scene, camera)
       $('time').textContent = song ? `${fmt(clock.t)} / ${fmt(song.duration)}` : ''
-      const now = (rig.gestures?.events || []).filter(e => clock.t >= e.t && clock.t <= e.end).map(e => GESTURE_LABELS[e.kind] + (e.side ? ' (' + e.side + ')' : ''))
+      const now = (rig.gestures?.events || []).filter(e => clock.t >= e.t && clock.t <= e.end && BEHAVIOURS[e.kind].row && e.kind !== 'glance' && e.kind !== 'weight').map(e => BEHAVIOURS[e.kind].label + (e.side ? ' (' + e.side + ')' : ''))
       $('now').textContent = now.join(' · ')
       if (!SHOT) tl.draw()
     }

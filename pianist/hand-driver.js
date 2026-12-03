@@ -15,7 +15,7 @@ import * as THREE from 'three'
 import { solveFinger } from '../fingering/hands3d.js'
 import { buildMotion, KEY, LEAP, restOffset } from '../fingering/motion.js'
 import { planStrokes, velocityRange } from './stroke.js'
-import { withGestures } from './gestures.js'
+import { withGestures } from './behaviours.js'
 import { keyX, isBlack, LOW, HIGH, WHITE_W } from '../fingering/keyboard.js'
 import { markCrossings, crossOver } from '../fingering/fingering.js'
 
@@ -585,7 +585,8 @@ export function createHandDriver(side, dims) {
     if (tr) {
       // the stroke: carried above the keys between notes, the wrist tilting
       const st = stroke ? stroke.at(t) : null
-      lift = st ? st[0] : 0
+      // (a hand carried over the other keeps its crossing lift alone: no gesture on top of it)
+      lift = st ? st[0] - (riseGoal > 0.05 ? st[5] || 0 : 0) : 0
       ptot = THREE.MathUtils.clamp(pitch + (st ? st[1] : 0), -0.5, 1.1)
       // the forearm's rotation, planned from the fingering (stroke.js)
       hroll = st ? st[2] : pressRoll(tips, dt)

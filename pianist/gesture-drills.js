@@ -59,3 +59,5 @@ export function drillSong(kind) {
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi)
   return { title: d.label, notes, duration: d.length, controlChanges: [], drill: kind }
 }
+// (a jolt drill: the flick's passage, a phrase start and loud chords)
+DRILLS.jolt = { label: 'Jolt: a phrase start and loud chords', length: 7, make: DRILLS.flick.make }
