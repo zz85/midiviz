@@ -527,7 +527,8 @@ export function createLessonView({ piano, DIM, LOW, HIGH, colors = LESSON_COLORS
     disc.renderOrder = 8; digit.renderOrder = 9; disc.visible = digit.visible = false
     group.add(disc, digit); fingerSprites.push([disc, digit])
   }
-  const fingersShown = () => opts.keyFingers === 'on' || (opts.keyFingers === 'auto' && !opts.lane)
+  // (Finger numbers off hides them everywhere: on the notes and on the keys)
+  const fingersShown = () => opts.labels && (opts.keyFingers === 'on' || (opts.keyFingers === 'auto' && !opts.lane))
   const sPos = new Float32Array(MAX_SPARKS * 3), sCol = new Float32Array(MAX_SPARKS * 3), sLife = new Float32Array(MAX_SPARKS)
   const sGeo = new THREE.BufferGeometry()
   sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage))
@@ -780,7 +781,7 @@ export function lessonSection({ available = true } = {}) {
         title: 'How far ahead the lane shows the notes: fewer seconds, faster notes' },
       { key: 'lessonAutoPause', el: null, type: 'bool', default: false, url: 'lautopause', label: 'Pause at each chord',
         title: 'Stop on every onset group so its lit keys and finger numbers can be studied; Resume continues to the next chord' },
-      { key: 'lessonLabels', el: null, type: 'bool', default: true, url: 'llabels', label: 'Finger numbers', title: 'The finger (1 to 5) in a disc at the leading end of each note, or L / R where the fingering has none' },
+      { key: 'lessonLabels', el: null, type: 'bool', default: true, url: 'llabels', label: 'Finger numbers', title: 'The finger (1 to 5) in a disc at the leading end of each note, or L / R where the fingering has none, and on the lit keys (Lesson keys: Fingers on the keys). Off hides both' },
       { key: 'lessonBare', el: null, type: 'bool', default: true, url: 'lbare', label: 'Keyboard only', title: "The piano's case hidden, as #030's lesson mode: the keys, her and the lane" },
       { key: 'lessonBg', el: null, type: 'select', default: 'grey', url: 'lbg', label: 'Background', options: [['grey', 'Grey bed under the lane'], ['clear', 'Transparent (the stage shows through)']],
         title: 'Under the notes: a bed of its own colour and opacity, or nothing, so the stage, the lid and the hall show between them' },
@@ -811,8 +812,8 @@ export function lessonKeysSection({ available = true } = {}) {
       { key: 'lessonLane', el: null, type: 'bool', default: true, url: 'llane', label: 'Falling notes',
         title: 'Off: no lane, no notes, no hit line; the keys light up as they are played (with their finger numbers on them), the halos and particles as set' },
       { key: 'lessonKeyFingers', el: null, type: 'select', default: 'auto', url: 'lkfing', label: 'Fingers on the keys', when: lit,
-        options: [['auto', 'With the lane off'], ['on', 'Always'], ['off', 'Never']], title: "The finger (1 to 5) in a disc of its hand's colour on each lit key" },
-      { key: 'lessonKeyFingerSize', el: null, type: 'range', min: 0.5, max: 2.5, step: 0.05, default: 1, url: 'lkfsize', label: 'Finger label size', when: s => lit(s) && s.lessonKeyFingers !== 'off', format: v => `${(+v).toFixed(2)}x` },
+        options: [['auto', 'With the lane off'], ['on', 'Always'], ['off', 'Never']], title: "The finger (1 to 5) in a disc of its hand's colour on each lit key (none while Finger numbers is off)" },
+      { key: 'lessonKeyFingerSize', el: null, type: 'range', min: 0.5, max: 2.5, step: 0.05, default: 1, url: 'lkfsize', label: 'Finger label size', when: s => lit(s) && s.lessonLabels !== false && s.lessonKeyFingers !== 'off', format: v => `${(+v).toFixed(2)}x` },
       { key: 'lessonKeyWhite', el: null, type: 'range', min: 0, max: 3, step: 0.05, default: 0.9, url: 'lkwhite', label: 'White key glow', when: lit, format: v => `${(+v).toFixed(2)}` },
       { key: 'lessonKeyBlack', el: null, type: 'range', min: 0, max: 4, step: 0.05, default: 1.4, url: 'lkblack', label: 'Black key glow', when: lit, format: v => `${(+v).toFixed(2)}` },
       { key: 'lessonKeyAhead', el: null, type: 'range', min: 0, max: 3, step: 0.05, default: 0, url: 'lkahead', label: 'Show next keys', when: lit, format: v => +v ? `${(+v).toFixed(2)} s ahead` : 'off',
