@@ -540,6 +540,7 @@
     import { fingeringHandSize } from './pianist/hand-size.js'
     import { createRig } from './pianist/rig.js'
     import { createGestureTimeline } from './pianist/gesture-timeline.js'
+    import { fillCharacterMenu } from './pianist/characters.js'
     import { createHair } from './pianist/hair.js'
     import { createDress } from './pianist/dress.js'
     import { createMeshHair } from './pianist/hair-mesh.js'
@@ -1020,7 +1021,8 @@
     rig.state.gazeMode = $('gaze').value
     $('gaze').onchange = () => { rig.state.gazeMode = $('gaze').value }
     // expressive gestures (pianist/gestures.js): planned again from the score when changed
-    $('gest').value = params.get('gest') ?? 'natural'
+    fillCharacterMenu($('gest'))   // (the concert styles, the parodies, and those saved in #058)
+    $('gest').value = params.get('gest') ?? params.get('char') ?? 'natural'
     $('gestAmt').value = params.get('gestamt') ?? 1
     // (a character, pianist/characters.js: the sliders' own values kept as the page starts; a choice
     // of character sets the Body and Head sliders to its own, through their own handlers)

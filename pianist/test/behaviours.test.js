@@ -98,3 +98,30 @@ test('every trait has a range, a default inside it and a label', () => {
   for (const k of PARODY_ORDER) expect(makeCharacter(k).certain).toBe(1)
   for (const t of TRAITS) if (t.behaviour) expect(BEHAVIOURS[t.behaviour]).toBeTruthy()
 })
+
+test('a character saved from the sliders joins the characters, and is planned as tuned', async () => {
+  const { saveCharacter, deleteCharacter, exportCharacters, importCharacters, CHARACTERS: C } = await import('../characters.js')
+  const tuned = makeCharacter('romantic', { shake: 1.6, 'shake.angle': 20, rock: 2.2 })
+  const key = saveCharacter('My Ott!', tuned)
+  expect(key).toBe('my:my-ott')
+  expect(C[key].group).toBe('Saved')
+  const back = makeCharacter(key)
+  expect(back.shake).toBe(1.6); expect(back['shake.angle']).toBe(20); expect(back.rock).toBe(2.2); expect(back.float).toBe(tuned.float)
+  expect(planBehaviours(F, key).events.filter(e => e.kind === 'shake').length).toBeGreaterThanOrEqual(planBehaviours(F, 'romantic').events.filter(e => e.kind === 'shake').length)
+  const json = exportCharacters()
+  deleteCharacter(key); expect(C[key]).toBeUndefined()
+  expect(importCharacters(json)).toBe(1); expect(C[key].label).toBe('My Ott!')
+  deleteCharacter(key)
+})
+
+test('each continuous behaviour a character uses shows, with how far it moves her', () => {
+  const nat = planBehaviours(steady, 'natural')
+  expect(nat.continuous).toEqual(expect.arrayContaining(['rock', 'sway', 'accentNod', 'breath']))
+  expect(nat.continuous).not.toContain('writhe')
+  const pos = planBehaviours(steady, 'possessed'), sizes = []
+  expect(pos.continuous).toContain('writhe')
+  for (let t = 1; t < 8; t += 0.05) sizes.push(pos.continuousAt('writhe', t).size)
+  expect(Math.max(...sizes)).toBeGreaterThan(10)   // (16 degrees of writhing, at its peak)
+  expect(planBehaviours(steady, 'staring').continuous).toContain('lookCam')
+  expect(planBehaviours(steady, 'still').continuous).not.toContain('hold')
+})

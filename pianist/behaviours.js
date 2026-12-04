@@ -264,57 +264,58 @@ export const BEHAVIOURS = {
     } },
 
   // ── continuous: the body ──
-  rock: { kind: 'continuous', label: 'Rocking', group: 'Body',
+  rock: { kind: 'continuous', color: '#d9a066', label: 'Rocking', group: 'Body',
     tip: 'Forward into the keys with the energy, dips on accents, a little back at each phrase end',
     at(t, F, c, x, o) { o.lean += x.g * c.rock * (0.11 * (x.E - 0.45) + 0.07 * x.A + 0.03 * wander(t * 0.7, 1) - 0.06 * phraseEnd(F, t)) - 0.07 * x.prev.gb } },
-  sway: { kind: 'continuous', label: 'Sway', group: 'Body',
+  sway: { kind: 'continuous', color: '#a6c48a', label: 'Sway', group: 'Body',
     tip: 'Side to side, larger when the music moves; the shoulders follow a head shake a little',
     at(t, F, c, x, o) {
       o.side += x.g * c.sway * (0.03 + 0.04 * x.E) * wander(t * 0.35, 4)
       o.turn += x.g * c.sway * 0.05 * wander(t * 0.27, 7) + 0.12 * x.prev.gy
       o.roll += x.g * -0.6 * x.prev.side
     } },
-  accentNod: { kind: 'continuous', label: 'Accent nod', group: 'Head', trait: 'nod',
+  accentNod: { kind: 'continuous', color: '#6fb7c9', label: 'Accent nod', group: 'Head', trait: 'nod',
     tip: 'The head dips into accents and drifts with the music, lagging the torso',
     at(t, F, c, x, o) { o.nod += x.g * c.nod * (0.09 * x.A + 0.04 * (x.E - 0.4) + 0.025 * wander(t * 0.9, 9)); o.roll += x.g * 0.04 * c.nod * wander(t * 0.5, 12) } },
-  breath: { kind: 'continuous', label: 'Breath and shoulders', group: 'Body',
+  breath: { kind: 'continuous', color: '#9d9db8', label: 'Breath and shoulders', group: 'Body',
     tip: 'Breathing deepens with the phrase; the shoulders lift in loud passages and drop on the accent',
     at(t, F, c, x, o) { o.shrug += x.g * (0.02 * x.E - 0.025 * x.A); o.breath = 1 + 1.2 * x.x * x.E } },
 
   // ── continuous: held poses and the parodies' own ──
-  hold: { kind: 'continuous', label: 'Held pose', group: 'Pose',
+  hold: { kind: 'continuous', color: '#c08aa8', label: 'Held pose', group: 'Pose',
     tip: 'A pose she keeps: the head up or down, tilted, the torso forward or back, the eyelids and the jaw, with a slow drift',
     at(t, F, c, x, o) {
       const d = c['hold.drift'] * DEG
       o.dp += c['hold.pitch'] * DEG + d * Math.sin(TAU * t / 1.7); o.dr += c['hold.roll'] * DEG + 2 * d * Math.sin(1.1 * t); o.dl += c['hold.lean'] * DEG
       o.lid = Math.max(o.lid, c['hold.lid']); o.jaw = Math.max(o.jaw, c['hold.jaw'] + (d ? 0.2 * Math.min(1, d / (4 * DEG)) * (Math.sin(2.3 * t) ** 2 - 0.5) : 0))
     } },
-  writhe: { kind: 'continuous', label: 'Writhe', group: 'Pose',
+  writhe: { kind: 'continuous', color: '#e05a5a', label: 'Writhe', group: 'Pose',
     tip: 'The whole body lurching and rolling with the beat (the Possessed pianist)',
     at(t, F, c, x, o) {
       const a = c.writhe * DEG; if (!a) return
       const P = x.b.P
       o.dp += 0.43 * a * Math.sin(TAU * t / (2 * P)); o.dr += a * Math.sin(Math.PI * t / P); o.dy += 0.64 * a * Math.sin(TAU * t / (3 * P) + 1); o.dl += 0.57 * a * Math.sin(TAU * t / (2 * P) + 0.6)
     } },
-  nodOff: { kind: 'continuous', label: 'Nodding off', group: 'Pose',
+  nodOff: { kind: 'continuous', color: '#7a8fd6', label: 'Nodding off', group: 'Pose',
     tip: 'The head droops over a couple of seconds, then she starts awake (the Sleepy pianist)',
     at(t, F, c, x, o) {
       const a = c.nodOff * DEG; if (!a) return
       const p = c['nodOff.period'], u = (t % p) / p, d = u < 0.85 ? smooth(u / 0.85) : 1 - smooth((u - 0.85) / 0.06)
       o.dp -= a * d; o.dr += 0.29 * a * d; o.dl += 0.14 * a * d; o.lid = Math.max(o.lid, 0.7 + 0.28 * d)
     } },
-  beatRoll: { kind: 'continuous', label: 'Beat swing', group: 'Pose',
+  beatRoll: { kind: 'continuous', color: '#e3b04b', label: 'Beat swing', group: 'Pose',
     tip: 'The head rolls with a two-beat swing and bobs on each beat (the Jazzifying pianist)',
     at(t, F, c, x, o) { const a = c.beatRoll * DEG; if (!a) return; o.dr += a * Math.sin(Math.PI * (x.b.k + x.b.ph)); o.dp -= 0.42 * a * Math.sin(Math.PI * x.b.ph) ** 2 } },
-  sniff: { kind: 'continuous', label: 'Sniff', group: 'Pose',
+  sniff: { kind: 'continuous', color: '#b58a5c', label: 'Sniff', group: 'Pose',
     tip: 'Nose to the keys, a quick sniff three times a second, following the hands (the Sniffing pianist)',
     at(t, F, c, x, o) { const a = c.sniff * DEG; if (!a) return; o.dp += a * Math.max(0, Math.sin(TAU * 3 * t)) ** 4; o.dy += 2 * a * Math.sin(TAU * t / 2.2) } },
-  lookCam: { kind: 'continuous', label: 'Look at the camera', group: 'Eyes',
+  lookCam: { kind: 'continuous', color: '#f2f2a0', label: 'Look at the camera', group: 'Eyes',
     tip: 'She looks round into the camera and holds it (Jazzifying, The stare)',
     at(t, F, c, x, o) { o.cam = Math.max(o.cam, c.lookCam) } },
 }
 export const EVENT_KINDS = Object.keys(BEHAVIOURS).filter(k => BEHAVIOURS[k].kind === 'event')
 export const TIMELINE_KINDS = EVENT_KINDS.filter(k => BEHAVIOURS[k].row)
+export const CONTINUOUS_KINDS = Object.keys(BEHAVIOURS).filter(k => BEHAVIOURS[k].kind === 'continuous')
 
 // the end of a phrase, for the lean's small release (in during a phrase, back a little after)
 function phraseEnd(F, t) {
@@ -422,7 +423,23 @@ export function planBehaviours(F, character = 'natural') {
   const blinkBetween = (t0, t1) => blinks.some(b => b.t > t0 && b.t <= t1)
   // whether she takes a glance window, in a Gaze mode at a rate of Glances
   const glanceTaken = (g, mode = 'music', rate = c.glances) => g.r <= Math.min(1, (GLANCE_MODES[mode] ?? 0.5) * rate)
-  return { character: c, features: F, events, glances, weights, hand, head, targets, glanceAt, glanceTaken, weightAt, blinkBetween }
+  // one continuous behaviour alone at t, as the timeline shows it: how far it moves her, in
+  // degrees (its angles together; the eyelids, jaw and camera look count 20° when whole, the
+  // breath's depth 10° per step), and its signed main angle
+  const one = {}, zero = { gb: 0, gy: 0, side: 0 }
+  function continuousAt(k, t) {
+    for (const ch of CHANNELS) one[ch] = 0
+    one.breath = 1
+    const xx = { E: F.energyAt(t), A: F.accentAt(t), g: c.expr, gg: c.expr, gd: 1, x: c.expr, b: F.beatAt(t), prev: zero }
+    BEHAVIOURS[k].at(t, F, c, xx, one)
+    const D = 180 / Math.PI, ang = ['lean', 'side', 'turn', 'nod', 'roll', 'shrug', 'dp', 'dy', 'dr', 'dl']
+    let m2 = 0, main = 0
+    for (const ch of ang) { const v = one[ch] * D; m2 += v * v; if (Math.abs(v) > Math.abs(main)) main = v }
+    return { size: Math.sqrt(m2) + 20 * Math.max(one.lid, one.jaw, one.cam) + 10 * Math.abs(one.breath - 1), main }
+  }
+  // the continuous behaviours that move her at all in this character (sampled over the piece)
+  const active = CONT.filter(k => { for (let i = 0; i <= 40; i++) if (continuousAt(k, (i / 40) * Math.max(1, F.endT)).size > 0.05) return true; return false })
+  return { character: c, features: F, events, glances, weights, hand, head, targets, glanceAt, glanceTaken, weightAt, blinkBetween, continuousAt, continuous: active }
 }
 
 // ── The mixer: each channel through its spring (smooth) or straight (direct) ──

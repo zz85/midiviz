@@ -78,7 +78,8 @@
     <div class="row"><select id="style" style="flex:1"></select></div>
     <div class="note">Every slider of her expression: the body, the head, the eyes, the hands, a held pose. A gesture's row is how often in a piece (0 never, 1 the full rate, 2 more and larger), ▶ its drill (every chance taken), and its shape when you open it. The concert styles and #060's parodies are presets of the same sliders.</div>
     <div id="gestures"></div>
-    <div class="row"><button id="resetShape">Reset to the preset</button><button id="copyShape" title="Copy the character as JSON: the traits that differ from Natural (for pianist/characters.js)">Copy character</button></div>
+    <div class="row"><button id="resetShape">Reset to the preset</button><button id="saveChar" title="Save the sliders as a character of your own, in this browser: it joins the Character menus of #058, #032 and #060">Save as…</button><button id="delChar" title="Delete this saved character">Delete</button><button id="copyShape" title="Copy the character as JSON: the traits that differ from Natural (for pianist/characters.js)">Copy character</button></div>
+    <div class="row"><button id="exportChars" title="Download your saved characters as a file, to keep them or open them in another browser">Export saved</button><button id="importBtn" title="Add the characters of a file exported here">Import…</button><input type="file" id="importChars" accept=".json,application/json" hidden></div>
 
     <div class="sect">Camera</div>
     <div class="row" id="cams"></div>
@@ -109,7 +110,7 @@
     import { createLook } from './pianist/look.js'
     import { fingeringHandSize } from './pianist/hand-size.js'
     import { BEHAVIOURS } from './pianist/behaviours.js'
-    import { TRAITS, CHARACTERS, makeCharacter, characterDiff } from './pianist/characters.js'
+    import { TRAITS, CHARACTERS, makeCharacter, characterDiff, saveCharacter, deleteCharacter, exportCharacters, importCharacters, fillCharacterMenu } from './pianist/characters.js'
     import { createGestureTimeline, GESTURE_COLORS } from './pianist/gesture-timeline.js'
     import { DRILLS, drillSong } from './pianist/gesture-drills.js'
 
@@ -238,10 +239,7 @@
     $('openFile').onchange = async () => { const f = $('openFile').files[0]; if (f) loadSource(await f.arrayBuffer()) }
 
     // ── The character: every trait on a slider, presets from pianist/characters.js ──
-    const og = {}
-    for (const [k, c] of Object.entries(CHARACTERS)) { const g = og[c.group] ||= Object.assign(document.createElement('optgroup'), { label: c.group === 'Parody' ? 'Parodies (#060)' : 'Concert' }); g.append(new Option(c.label, k)) }
-    for (const g of Object.values(og)) $('style').append(g)
-    $('style').append(new Option('Custom (the sliders below)', 'custom'))
+    fillCharacterMenu($('style'), { custom: true })
     const GROUPS = { All: 'Her whole character', Body: 'The body', Head: 'The head', Eyes: 'The eyes', Hands: 'The hands', Pose: 'A held pose, and the parodies\' own movements' }
     let char = makeCharacter(GESTURE_PRESET())
     function GESTURE_PRESET() { const k = params.get('char') || params.get('gest'); return CHARACTERS[k] ? k : 'romantic' }
@@ -285,7 +283,33 @@
       clearTimeout(replanTimer)
       if (later) replanTimer = setTimeout(go, 60); else go()
     }
+    // saved characters (pianist/characters.js saveCharacter: this browser's localStorage)
+    const showSaved = () => { $('delChar').style.display = $('style').value.startsWith('my:') ? '' : 'none' }
+    const setCharLink = () => { const q = new URLSearchParams(location.search); if ($('style').value !== 'custom') q.set('char', $('style').value); q.delete('gest'); history.replaceState(null, '', '?' + q) }
+    $('style').addEventListener('change', () => { showSaved(); setCharLink() })
+    $('saveChar').onclick = () => {
+      const cur = CHARACTERS[$('style').value]
+      const name = prompt('Name the character', cur?.group === 'Saved' ? cur.label : '')
+      if (!name?.trim()) return
+      const key = saveCharacter(name, char)
+      fillCharacterMenu($('style'), { custom: true }); $('style').value = key; showSaved(); setCharLink()
+      setStatus(`Saved "${name.trim()}": in the Character menus of #058, #032 and #060 in this browser`); setTimeout(() => setStatus(''), 3000)
+    }
+    $('delChar').onclick = () => {
+      const k = $('style').value; if (!k.startsWith('my:') || !confirm(`Delete "${CHARACTERS[k].label}"?`)) return
+      deleteCharacter(k); fillCharacterMenu($('style'), { custom: true }); $('style').value = 'custom'; showSaved()
+    }
+    $('exportChars').onclick = () => {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportCharacters()], { type: 'application/json' })); a.download = 'pianist-characters.json'; a.click()
+    }
+    $('importBtn').onclick = () => $('importChars').click()
+    $('importChars').onchange = async () => {
+      const f = $('importChars').files[0]; if (!f) return
+      try { const n = importCharacters(await f.text()); fillCharacterMenu($('style'), { custom: true }); setStatus(`${n} character${n === 1 ? '' : 's'} added`) } catch (e) { setStatus('Not a characters file: ' + e.message) }
+      setTimeout(() => setStatus(''), 3000)
+    }
     $('style').value = GESTURE_PRESET()
+    showSaved()
     if (params.has('gestamt')) char.size = +params.get('gestamt')
     showSliders()
 
@@ -373,6 +397,8 @@
 
     // ── The timeline ─────────────────────────────────────────────────────
     const tl = createGestureTimeline({ parent: $('tl'), plan: () => rig.gestures, time: () => clock.t, duration: () => song?.duration ?? 1, seek: t => { seek(t) }, gaze: () => [rig.state.gazeMode, rig.state.glances] })
+    // (the picture sits above the timeline, which grows with the continuous behaviours' rows)
+    new ResizeObserver(() => { if (!SHOT) { $('view').style.bottom = (tl.el.offsetHeight + 12) + 'px'; resize() } }).observe(tl.el)
 
     // ── Frame loop ───────────────────────────────────────────────────────
     let lastNow = performance.now()

@@ -81,7 +81,9 @@
     import { createShoes } from './pianist/shoes.js'
     import { createLook } from './pianist/look.js'
     import { fingeringHandSize } from './pianist/hand-size.js'
-    import { CHARACTERS, PARODY_ORDER } from './pianist/characters.js'
+    import { CHARACTERS, PARODY_ORDER as PARODIES } from './pianist/characters.js'
+    // the parodies, then the characters saved in #058 (this browser), in the same cycle
+    const PARODY_ORDER = [...PARODIES, ...Object.keys(CHARACTERS).filter(k => CHARACTERS[k].group === 'Saved')]
 
     const $ = id => document.getElementById(id)
     const params = new URLSearchParams(location.search)

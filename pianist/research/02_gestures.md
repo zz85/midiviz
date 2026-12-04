@@ -117,6 +117,18 @@ crossing the hands, the hands to her lap (`stroke.js`, `hand-driver.js`,
 sliders; #060 plays the parodies one after another. The timeline shows every
 event behaviour, the glances she takes as the gaze stands.
 
+**Saved characters.** In #058, Save as… keeps the sliders as a character of
+your own (`saveCharacter` in `characters.js`, in this browser's localStorage,
+under the key `my:<name>`). It joins the Character menus of #058 and #032 and
+#060's cycle of types, and opens with `?char=my:<name>`. Delete removes it;
+Export saved and Import… move them as a JSON file to another browser.
+
+**Continuous behaviours on the timeline.** Below the event rows, each
+continuous behaviour the character uses (`plan.continuous`) has a row: how far
+it moves her, against its own largest in the piece, as an area, and its main
+angle as a line (`plan.continuousAt(kind, t)`); a thin shaded band for each over
+the whole piece.
+
 `node pianist/test/rigtrace.mjs record|diff` records her motion frame by frame
 on three pieces (no rendering, a few seconds) to check a change against.
 Moving the motion onto this architecture left Natural within 0.003 rad of

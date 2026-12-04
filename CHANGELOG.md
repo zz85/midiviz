@@ -2,6 +2,12 @@
 
 What each experiment does and how, newest first. The short list is in the [README](README.md).
 
+## 4 Dec 2026
+
+[#058 Gestures](058_gestures.html): characters of your own, and the continuous behaviours on the timeline ([notes](pianist/research/02_gestures.md#the-architecture-music-behaviours-channels-characters))
+- Save as… keeps the sliders as a character in this browser (localStorage, `my:<name>`): it joins the Character menus of #058 and #032 and #060's cycle of types, and opens with `?char=my:<name>`; Delete, Export saved and Import… (a JSON file, for another browser). pianist/characters.js `saveCharacter`, `fillCharacterMenu`
+- The timeline gives each continuous behaviour the character uses a row (rocking, sway, the accent nod, breath, a held pose, writhe, nodding off, beat swing, sniff, the camera look): how far it moves her as an area against its own largest, its main angle as a line, a shaded band over the whole piece. #058's picture keeps clear of the taller timeline
+
 ## 3 Dec 2026
 
 [#058 Gestures](058_gestures.html), [#060](060_parody.html) and [#032](032_pianist.html): one architecture for her expression ([notes](pianist/research/02_gestures.md#the-architecture-music-behaviours-channels-characters))

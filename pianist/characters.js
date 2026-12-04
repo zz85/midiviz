@@ -97,6 +97,50 @@ export const CHARACTERS = {
 // (unset traits take Natural's: a character given as traits alone is Natural with them)
 Object.assign(DEFAULTS, CHARACTERS.natural.traits)
 for (const t of TRAITS) t.def = DEFAULTS[t.key]
+// ── Saved characters: ones tuned in #058, kept in this browser (localStorage), shared by every page ──
+// Each is { label, group: 'Saved', traits } under the key 'my:<name>', in CHARACTERS like the others,
+// so a page's menu, makeCharacter('my:…') and a ?char=my:… link take it.
+const STORE = 'midiviz.characters'
+// (no localStorage, as under a test runner or a blocked page: kept in memory for the page's life)
+const memory = { data: {}, getItem(k) { return this.data[k] ?? null }, setItem(k, v) { this.data[k] = String(v) } }
+const store = () => { try { return globalThis.localStorage || memory } catch { return memory } }
+export const savedKey = name => 'my:' + String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+function readSaved() { try { return JSON.parse(store()?.getItem(STORE) || '{}') } catch { return {} } }
+function writeSaved(all) { store()?.setItem(STORE, JSON.stringify(all)) }
+function register(all) {
+  for (const k of Object.keys(CHARACTERS)) if (CHARACTERS[k].group === 'Saved') delete CHARACTERS[k]
+  for (const [k, v] of Object.entries(all)) CHARACTERS[k] = { label: v.label, group: 'Saved', traits: v.traits }
+}
+register(readSaved())
+/** Save traits (the ones that differ from Natural are kept) as a character named label: returns its key. */
+export function saveCharacter(label, traits) {
+  const key = savedKey(label)
+  if (key === 'my:') throw new Error('a character needs a name')
+  const all = readSaved()
+  all[key] = { label: String(label).trim(), traits: { ...CHARACTERS.natural.traits, ...characterDiff(makeCharacter(traits)) }, saved: new Date().toISOString() }
+  writeSaved(all); register(all)
+  return key
+}
+export function deleteCharacter(key) { const all = readSaved(); delete all[key]; writeSaved(all); register(all) }
+/** The saved characters as JSON (to keep, or to move to another browser), and back. */
+export const exportCharacters = () => JSON.stringify(readSaved(), null, 2)
+export function importCharacters(json) {
+  const inc = typeof json === 'string' ? JSON.parse(json) : json, all = readSaved()
+  for (const [k, v] of Object.entries(inc)) if (k.startsWith('my:') && v?.traits) all[k] = { label: v.label || k.slice(3), traits: v.traits, saved: v.saved }
+  writeSaved(all); register(all)
+  return Object.keys(inc).length
+}
+/** Fill a <select> with the characters, grouped (Concert, Parodies, Saved). */
+export function fillCharacterMenu(sel, { custom = false } = {}) {
+  const keep = sel.value
+  sel.innerHTML = ''
+  const og = {}
+  const names = { Concert: 'Concert', Parody: 'Parodies (#060)', Saved: 'Saved (this browser)' }
+  for (const [k, c] of Object.entries(CHARACTERS)) { const g = og[c.group] ||= Object.assign(sel.ownerDocument.createElement('optgroup'), { label: names[c.group] || c.group }); g.append(new Option(c.label, k)) }
+  for (const g of ['Concert', 'Parody', 'Saved']) if (og[g]) sel.append(og[g])
+  if (custom) sel.append(new Option('Custom (the sliders below)', 'custom'))
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep
+}
 export const PARODY_ORDER = Object.keys(CHARACTERS).filter(k => CHARACTERS[k].group === 'Parody')
 
 /** A character's traits whole: a name, traits, or { base: a name, ...traits }; each trait clamped to its range. */
