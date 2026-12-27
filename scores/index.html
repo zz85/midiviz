@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scores - MidiViz</title>
+  <meta name="description" content="Sheet music to read, print and play: scores, parts and audio previews.">
+  <!--
+    Index of the scores in this folder. To add a piece: put its files in
+    scores/<piece>/ and copy an <article> below.
+  -->
+  <style>
+    @font-face { font-family: 'Cormorant Garamond'; font-weight: 400; font-display: swap; src: url(../fonts/cormorant-garamond-latin-400-normal.woff2) format('woff2') }
+    @font-face { font-family: 'Cormorant Garamond'; font-weight: 600; font-display: swap; src: url(../fonts/cormorant-garamond-latin-600-normal.woff2) format('woff2') }
+    :root { color-scheme: light dark; --paper: #f6efe0; --card: #fffaf0; --ink: #3a2c1c; --soft: #6f5b43; --line: #dccbaa; --accent: #7d4a16; --on-accent: #fffaf0 }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #1d1812; --card: #28211a; --ink: #f0e6d2; --soft: #bba98b; --line: #483c2d; --accent: #e0a964; --on-accent: #1d1812 }
+    }
+    * { box-sizing: border-box }
+    body { margin: 0; padding: 2.5rem 1.25rem 4rem; background: var(--paper); color: var(--ink); font: 400 1.25rem/1.45 'Cormorant Garamond', Georgia, serif }
+    header, main { max-width: 42rem; margin: 0 auto }
+    h1, h2, h3 { font-weight: 600; line-height: 1.15; margin: 0 }
+    h1 { font-size: 2.75rem; margin: .5rem 0 2rem }
+    h2 { font-size: 2rem }
+    h3 { font-size: 1.25rem; margin: 1.5rem 0 .6rem }
+    p { margin: .35rem 0 0; color: var(--soft) }
+    a { color: var(--accent) }
+    article { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1.75rem }
+    article + article { margin-top: 1.5rem }
+    audio { display: block; width: 100% }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem }
+    .file { display: flex; align-items: center; justify-content: center; min-height: 2.9rem; padding: .3rem .8rem; border: 1px solid var(--accent); border-radius: 7px; text-align: center; text-decoration: none; font-weight: 600 }
+    .file:hover, .main { background: var(--accent); color: var(--on-accent) }
+    li:has(.main) { grid-column: 1 / -1 }
+    .main:hover { text-decoration: underline }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="../">&larr; MidiViz</a>
+    <h1>Scores</h1>
+  </header>
+  <main>
+    <article id="happy-birthday">
+      <h2>Happy Birthday</h2>
+      <p>Mildred J. &amp; Patty S. Hill, arranged for oboe, viola, double bass and piano</p>
+      <p>31 bars, about 1:13. Early-intermediate.</p>
+
+      <h3>Listen</h3>
+      <audio controls preload="metadata" aria-label="Happy Birthday audio preview" src="happy-birthday/Happy%20Birthday%20-%20Preview.mp3"></audio>
+
+      <h3>Score and parts (PDF)</h3>
+      <ul>
+        <li><a class="file main" href="happy-birthday/Happy%20Birthday%20-%20Score.pdf">Full score</a></li>
+        <li><a class="file" href="happy-birthday/Happy%20Birthday%20-%20Oboe.pdf">Oboe</a></li>
+        <li><a class="file" href="happy-birthday/Happy%20Birthday%20-%20Viola.pdf">Viola</a></li>
+        <li><a class="file" href="happy-birthday/Happy%20Birthday%20-%20Double%20Bass.pdf">Double bass</a></li>
+        <li><a class="file" href="happy-birthday/Happy%20Birthday%20-%20Piano.pdf">Piano</a></li>
+      </ul>
+
+      <h3>Download</h3>
+      <ul>
+        <li><a class="file" href="happy-birthday/Happy%20Birthday.mscz" download>MuseScore file</a></li>
+        <li><a class="file" href="happy-birthday/Happy%20Birthday%20-%20Preview.mp3" download>Audio (MP3)</a></li>
+      </ul>
+    </article>
+  </main>
+</body>
+</html>

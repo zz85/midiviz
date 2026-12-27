@@ -69,6 +69,10 @@ Browser experiments with MIDI, piano and violin rendering, synthesis and audio a
 - [#008 Spiral path](008_spiral_path.html) ([details](CHANGELOG.md#4-feb-2018)), [#007 Spiral](007_spiral.html) ([details](CHANGELOG.md#23-jan-2018)), [#006 Hammers](006_hammers.html), [#005 Keyboard](005_keyboard.html), [#004 SoundFont](004_soundfont.html) ([details](CHANGELOG.md#21-jan-2018))
 - [#003 Balls with controls](003_ballsy.html), [#002 Balls](002_balls.html), [#001 Piano Roll](001_basic_piano_roll.html) ([details](CHANGELOG.md#20-jan-2018))
 
+## Scores
+
+- [Scores](scores/index.html) - sheet music to read, print and play: Happy Birthday for oboe, viola, double bass and piano, with parts, the MuseScore file and an audio preview
+
 ## Tools and tests
 
 - [ui/settings.js](ui/settings.js) - the settings store behind the controls of #032, #045 (#049, #050, #054) and #038: one schema per page, bound to its markup, kept in the address bar ([details](CHANGELOG.md#26-nov-2026)); [ui/studio.js](ui/studio.js) - the studio panel over every setting (`?studio=1` or the ` key), with the hands' baked tracks as graphs, while the menus keep the audience's short list ([details](CHANGELOG.md#27-nov-2026))
